@@ -77,6 +77,3 @@ class PcapReader:
                     first_time = packet_header.time_stamp
 
         return self
-
-    def println(self) -> None:
-        self._pool.println()
