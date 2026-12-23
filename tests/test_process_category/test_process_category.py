@@ -1,6 +1,7 @@
-from src.process_category.process_category import ProcessCategory
-from src.process_category.enum_category import E_CATE, E_CATE_META_ELE
-from category.category_action import CategoryAction
+from python_library.category.category_action import CategoryAction
+
+from process_category.enum_category import E_CATE, E_CATE_META_ELE
+from process_category.process_category import ProcessCategory
 
 
 def test_process_category():

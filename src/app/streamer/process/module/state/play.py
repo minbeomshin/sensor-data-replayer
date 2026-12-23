@@ -36,10 +36,6 @@ class PlayState(abState):
         pass
 
     def on_proc_once(self):
-        from process_category.enum_category import E_CATE
-        from protocol.protocol_code import E_CODE, make_response_info
-        from protocol.protocol_meta import E_PROTOCOL_ID
-
         assert isinstance(self.state_param_dto, InrPlayReq)
         sensor_id = self.owner.name
 

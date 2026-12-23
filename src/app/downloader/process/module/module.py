@@ -9,7 +9,7 @@ from python_library.storage.s3.s3_storage_info_factory import S3StorageInfoFacto
 from python_library.storage.storage import IStorage
 
 from common.process.queue_control_process import QueueControlProcess
-from config.project_config import ProjectConfig
+from config.project_config import E_STORAGE_TYPE, ProjectConfig
 from protocol.message.process.replay.close import InrCloseReq
 from protocol.message.process.replay.play import InrPlayReq
 from protocol.message.process.replay.playable_list import InrPlayableListReq
@@ -39,7 +39,7 @@ class DownloaderModule(QueueControlProcess):
         config = ProjectConfig.instance()
         self._storage_root = (config.storage_root or "").rstrip("/")
         self._storage_prefix = (config.storage_prefix or "").strip("/")
-        self._storage = S3StorageFactory(S3StorageInfoFactory()).create_storage()
+        self._storage = self.__create_source_storage(config.storage_type)
         self._storage.connect()
 
         self._cache_storage_root = (config.cache_storage_root or "").rstrip("/")
@@ -51,6 +51,12 @@ class DownloaderModule(QueueControlProcess):
             build_state_map(),
             E_DOWNLOADER_MODULE_STATE.WAIT,
         )
+
+    @staticmethod
+    def __create_source_storage(storage_type: E_STORAGE_TYPE) -> IStorage:
+        if storage_type == E_STORAGE_TYPE.LOCAL:
+            return LocalStorageFactory(LocalStorageInfoFactory()).create_storage()
+        return S3StorageFactory(S3StorageInfoFactory()).create_storage()
 
     def get_current_state_id(self) -> Optional[E_DOWNLOADER_MODULE_STATE]:
         if self._state_component is None:

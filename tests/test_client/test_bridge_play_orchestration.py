@@ -26,12 +26,12 @@ _SERVER_URL = "http://localhost:9999"
 def _cache_pcap_path(env, sensor_id: str, when: datetime) -> Path:
     category = SensorCategory.get(sensor_id)
     assert category is not None, f"unknown sensor: {sensor_id}"
-    sensor_lower = sensor_id.lower()
     ts = when.strftime(_TIMESTAMP_FORMAT)
+    # Downloader는 캐시에 요청한 sensor_id 그대로의 폴더와 {sensor_id}_{ts}.pcap 이름으로 저장한다(#119).
     parts = [
-        env.cache_prefix, env.vehicle_id, category, sensor_lower,
+        env.cache_prefix, env.vehicle_id, category, sensor_id,
         when.strftime("%Y%m%d"), when.strftime("%H"), when.strftime("%M"),
-        f"{sensor_lower}_{ts}.pcap",
+        f"{sensor_id}_{ts}.pcap",
     ]
     suffix = "/".join(p for p in parts if p)
     return env.cache_root / suffix
