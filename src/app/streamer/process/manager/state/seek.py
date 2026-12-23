@@ -1,33 +1,26 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from python_library.state import abState
 
 from protocol.message.imdg.replay.seek import SeekReq
 
-if TYPE_CHECKING:
-    from app.streamer.process.manager.manager import StreamerManager
+from app.streamer.process.manager.manager import StreamerManager
+from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
 
 
-class SeekState(abState):
-    owner: StreamerManager
-
-    def on_enter(self):
-        assert isinstance(self.state_param_dto, SeekReq)
-
-    def on_leave(self): pass
-
-    def on_proc_once(self):
+class SeekState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
+    def on_enter(self, owner: StreamerManager, dto: object) -> None:
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        assert isinstance(self.state_param_dto, SeekReq)
+        if not isinstance(dto, SeekReq):
+            raise TypeError(f"SeekState requires SeekReq: {dto!r}")
 
-        self.owner.broadcast_message_req_inner_queue(
+        owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_SEEK_REQ,
-            self.owner.get_active_sensors(),
-            self.state_param_dto.start_time,
+            owner.get_active_sensors(),
+            dto.start_time,
             rep_protocol_id=E_PROTOCOL_ID.INR_SEEK_REP,
         )
 
-    def on_proc_every_frame(self): pass
+    def on_proc_every_frame(self, owner: StreamerManager) -> None:
+        pass

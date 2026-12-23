@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from enum import Enum
 import time
-from typing import Optional
+from typing import Any, Optional
 
-from python_library.state import StateComponent, StateMap
+from python_library.state import StateMachine
 
 from common.process.app_process import AppProcess
 
@@ -13,18 +12,12 @@ from common.process.app_process import AppProcess
 class StepProcess(AppProcess):
     def __init__(self, app_name: str, process_name: str) -> None:
         super().__init__(app_name, process_name)
-        self._state_component: Optional[StateComponent] = None
+        self._state_machine: Optional[StateMachine[Any, Any]] = None
 
-    def set_state_component(
-        self,
-        state_map: StateMap,
-        init_state_id: Enum,
-    ) -> None:
-        self._state_component = StateComponent(
-            owner=self,
-            state_map=state_map,
-            init_state_id=init_state_id,
-        )
+    def set_state_machine(self, state_machine: StateMachine[Any, Any]) -> None:
+        # 첫 tick() 전에는 current_id가 None이라, 그 사이에 온 요청이 WAIT가 아니라고 거절된다
+        state_machine.tick()
+        self._state_machine = state_machine
 
     def action(self) -> None:
         self._set_config()
@@ -33,13 +26,10 @@ class StepProcess(AppProcess):
 
         try:
             while self.is_running():
-                if self._state_component is not None:
-                    self._state_component.on_change_state()
-
                 self.on_proc_every_frame()
 
-                if self._state_component is not None:
-                    self._state_component.on_proc_every_frame()
+                if self._state_machine is not None:
+                    self._state_machine.tick()
 
                 time.sleep(0.001)
         except Exception as e:

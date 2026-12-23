@@ -75,7 +75,7 @@ class DownloadThread(abThread):
                 self._cache_root, self._cache_prefix, cursor
             )
 
-            for storage_file in self.__list_minute(src_minute_path):
+            for storage_file in self._source_storage.get_file_list(src_minute_path):
                 if self.is_stop():
                     return
                 if storage_file.is_dir():
@@ -105,10 +105,3 @@ class DownloadThread(abThread):
     def __build_minute_path(self, root: str, prefix: str, when: datetime) -> str:
         base = self.__build_base_path(root, prefix)
         return f"{base}/{when.strftime('%Y%m%d')}/{when.strftime('%H')}/{when.strftime('%M')}/"
-
-    def __list_minute(self, minute_path: str) -> list:
-        # S3StorageClient (python-library v2.11.1) 가 빈 prefix 에서 KeyError('Contents').
-        try:
-            return self._source_storage.get_file_list(minute_path)
-        except KeyError:
-            return []

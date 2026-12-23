@@ -15,10 +15,7 @@ from protocol.message.process.replay.play import InrPlayReq
 from protocol.message.process.replay.playable_list import InrPlayableListReq
 from protocol.message.process.replay.stop import InrStopReq
 
-from app.downloader.process.module.state import (
-    E_DOWNLOADER_MODULE_STATE,
-    build_state_map,
-)
+from app.downloader.process.module.state.state_enum import E_DOWNLOADER_MODULE_STATE
 from app.downloader.process.module.state.helper.download_thread import DownloadThread
 
 
@@ -35,6 +32,11 @@ class DownloaderModule(QueueControlProcess):
         self._download_thread: Optional[DownloadThread] = None
 
     def on_init(self):
+        # 상태 클래스가 DownloaderModule를 import하므로 맨 위에서 import하면 순환 import가 된다
+        from app.downloader.process.module.state.state_machine import DownloaderModuleStateMachine
+
+        # super().on_init()이 리스너를 시작하므로, 요청을 받기 전에 상태 머신이 준비돼 있어야 한다
+        self.set_state_machine(DownloaderModuleStateMachine(self))
         super().on_init()
         config = ProjectConfig.instance()
         self._storage_root = (config.storage_root or "").rstrip("/")
@@ -47,11 +49,6 @@ class DownloaderModule(QueueControlProcess):
         self._cache_storage = LocalStorageFactory(LocalStorageInfoFactory()).create_storage()
         self._cache_storage.connect()
 
-        self.set_state_component(
-            build_state_map(),
-            E_DOWNLOADER_MODULE_STATE.WAIT,
-        )
-
     @staticmethod
     def __create_source_storage(storage_type: E_STORAGE_TYPE) -> IStorage:
         if storage_type == E_STORAGE_TYPE.LOCAL:
@@ -59,9 +56,9 @@ class DownloaderModule(QueueControlProcess):
         return S3StorageFactory(S3StorageInfoFactory()).create_storage()
 
     def get_current_state_id(self) -> Optional[E_DOWNLOADER_MODULE_STATE]:
-        if self._state_component is None:
+        if self._state_machine is None:
             return None
-        current = self._state_component.get_state_manager().get_current_state_id()
+        current = self._state_machine.current_id
         if current is None:
             return None
         assert isinstance(current, E_DOWNLOADER_MODULE_STATE)
@@ -106,10 +103,10 @@ class DownloaderModule(QueueControlProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_DOWNLOADER_MODULE_STATE.PLAYABLE,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_play_request(self, packet: InrPlayReq) -> None:
@@ -125,24 +122,24 @@ class DownloaderModule(QueueControlProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_DOWNLOADER_MODULE_STATE.DOWNLOAD,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_close_request(self, packet: InrCloseReq) -> None:
         # 어느 state에서든 진입 허용 (streamer pattern 동일).
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_DOWNLOADER_MODULE_STATE.CLOSE,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_stop_request(self, packet: InrStopReq) -> None:
         # 어느 state에서든 진입 허용 (streamer pattern 동일).
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_DOWNLOADER_MODULE_STATE.STOP,
-                state_param_dto=packet,
+                dto=packet,
             )
