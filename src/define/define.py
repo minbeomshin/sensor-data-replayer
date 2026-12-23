@@ -29,7 +29,7 @@ class E_COMMUNICATION_TYPE(IntEnum):
     @classmethod
     def _build_symbol_map(cls) -> dict[str, Self]:
         return {
-            meta[E_META_COLUMN.SYMBOL]: comm_type
+            meta[E_META_COLUMN.SYMBOL]: cls(comm_type)
             for comm_type, meta in cls.META.items()
         }
 

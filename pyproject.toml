@@ -41,4 +41,4 @@ build-backend = "hatchling.build"
 packages = ["src"]
 
 [tool.uv.sources]
-python-library = { git = "ssh://git@github-personal/minbeomshin/python-library.git", tag = "v2.11.1" }
+python-library = { git = "ssh://git@github-personal/minbeomshin/python-library.git", tag = "v4.0.0" }

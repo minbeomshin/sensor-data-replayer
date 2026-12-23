@@ -1,30 +1,25 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from python_library.state import abState
 
 from protocol.message.imdg.replay.pause import PauseReq
 
-if TYPE_CHECKING:
-    from app.streamer.process.manager.manager import StreamerManager
+from app.streamer.process.manager.manager import StreamerManager
+from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
 
 
-class PauseState(abState):
-    owner: StreamerManager
-
-    def on_enter(self):
-        assert isinstance(self.state_param_dto, PauseReq)
-
-    def on_leave(self): pass
-
-    def on_proc_once(self):
+class PauseState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
+    def on_enter(self, owner: StreamerManager, dto: object) -> None:
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        self.owner.broadcast_message_req_inner_queue(
+        if not isinstance(dto, PauseReq):
+            raise TypeError(f"PauseState requires PauseReq: {dto!r}")
+
+        owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_PAUSE_REQ,
-            self.owner.get_active_sensors(),
+            owner.get_active_sensors(),
             rep_protocol_id=E_PROTOCOL_ID.INR_PAUSE_REP,
         )
 
-    def on_proc_every_frame(self): pass
+    def on_proc_every_frame(self, owner: StreamerManager) -> None:
+        pass

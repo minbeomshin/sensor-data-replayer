@@ -1,37 +1,29 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from python_library.state import abState
 
 from protocol.message.imdg.replay.playable_list import PlayableListReq
 
-if TYPE_CHECKING:
-    from app.downloader.process.manager.manager import DownloaderManager
+from app.downloader.process.manager.manager import DownloaderManager
+from app.downloader.process.manager.state.state_enum import E_DOWNLOADER_MANAGER_STATE
 
 
-class PlayableState(abState):
-    owner: DownloaderManager
-
-    def on_enter(self):
-        assert isinstance(self.state_param_dto, PlayableListReq)
-
-    def on_leave(self): pass
-
-    def on_proc_once(self):
+class PlayableState(abState[DownloaderManager, E_DOWNLOADER_MANAGER_STATE]):
+    def on_enter(self, owner: DownloaderManager, dto: object) -> None:
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        assert isinstance(self.state_param_dto, PlayableListReq)
+        if not isinstance(dto, PlayableListReq):
+            raise TypeError(f"PlayableState requires PlayableListReq: {dto!r}")
 
         # rep_protocol_id를 함께 넘기면 broadcast 헬퍼가 자동으로 매처에 group/expected_size 등록.
-        self.owner.broadcast_message_req_inner_queue(
+        owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_PLAYABLE_LIST_REQ,
-            self.state_param_dto.sensor_id_list,
-            self.state_param_dto.vehicle_id,
-            self.state_param_dto.start_time,
-            self.state_param_dto.end_time,
+            dto.sensor_id_list,
+            dto.vehicle_id,
+            dto.start_time,
+            dto.end_time,
             rep_protocol_id=E_PROTOCOL_ID.INR_PLAYABLE_LIST_REP,
         )
 
-    def on_proc_every_frame(self):
+    def on_proc_every_frame(self, owner: DownloaderManager) -> None:
         pass

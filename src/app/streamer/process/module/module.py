@@ -14,10 +14,7 @@ from protocol.message.process.replay.play import InrPlayReq
 from protocol.message.process.replay.seek import InrSeekReq
 from protocol.message.process.replay.stop import InrStopReq
 
-from app.streamer.process.module.state import (
-    E_STREAMER_MODULE_STATE,
-    build_state_map,
-)
+from app.streamer.process.module.state.state_enum import E_STREAMER_MODULE_STATE
 from app.streamer.process.module.state.helper.pcap_player import PcapPlayer
 
 
@@ -36,6 +33,11 @@ class StreamerModule(QueueControlProcess):
         self._player = player
 
     def on_init(self):
+        # 상태 클래스가 StreamerModule를 import하므로 맨 위에서 import하면 순환 import가 된다
+        from app.streamer.process.module.state.state_machine import StreamerModuleStateMachine
+
+        # super().on_init()이 리스너를 시작하므로, 요청을 받기 전에 상태 머신이 준비돼 있어야 한다
+        self.set_state_machine(StreamerModuleStateMachine(self))
         super().on_init()
         config = ProjectConfig.instance()
         # Streamer는 downloader가 채운 cache storage를 읽음.
@@ -44,11 +46,6 @@ class StreamerModule(QueueControlProcess):
         self._storage_prefix = (config.cache_storage_prefix or "").strip("/")
         self._storage = LocalStorageFactory(LocalStorageInfoFactory()).create_storage()
         self._storage.connect()
-
-        self.set_state_component(
-            build_state_map(),
-            E_STREAMER_MODULE_STATE.WAIT,
-        )
 
     def get_storage(self) -> Optional[IStorage]:
         return self._storage
@@ -60,9 +57,9 @@ class StreamerModule(QueueControlProcess):
         return self._storage_prefix
 
     def get_current_state_id(self) -> Optional[E_STREAMER_MODULE_STATE]:
-        if self._state_component is None:
+        if self._state_machine is None:
             return None
-        current = self._state_component.get_state_manager().get_current_state_id()
+        current = self._state_machine.current_id
         if current is None:
             return None
         assert isinstance(current, E_STREAMER_MODULE_STATE)
@@ -81,40 +78,40 @@ class StreamerModule(QueueControlProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_STREAMER_MODULE_STATE.PLAY,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_pause_request(self, packet: InrPauseReq) -> None:
         # 어느 state에서든 PAUSE 진입 허용.
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_STREAMER_MODULE_STATE.PAUSE,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_seek_request(self, packet: InrSeekReq) -> None:
         # 어느 state에서든 SEEK 진입 허용.
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_STREAMER_MODULE_STATE.SEEK,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_close_request(self, packet: InrCloseReq) -> None:
         # 어느 state에서든 CLOSE 진입 허용.
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_STREAMER_MODULE_STATE.CLOSE,
-                state_param_dto=packet,
+                dto=packet,
             )
 
     def handle_stop_request(self, packet: InrStopReq) -> None:
         # 어느 state에서든 STOP 진입 허용.
-        if self._state_component is not None:
-            self._state_component.change_state(
+        if self._state_machine is not None:
+            self._state_machine.request(
                 E_STREAMER_MODULE_STATE.STOP,
-                state_param_dto=packet,
+                dto=packet,
             )

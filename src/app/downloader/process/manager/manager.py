@@ -12,10 +12,7 @@ from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
 from protocol.section_element import SectionElementContainer
 
-from app.downloader.process.manager.state import (
-    E_DOWNLOADER_MANAGER_STATE,
-    build_state_map,
-)
+from app.downloader.process.manager.state.state_enum import E_DOWNLOADER_MANAGER_STATE
 
 
 class DownloaderManager(ImdgBusProcess):
@@ -26,16 +23,17 @@ class DownloaderManager(ImdgBusProcess):
         self.enable_inr_matcher()
 
     def on_init(self):
+        # 상태 클래스가 DownloaderManager를 import하므로 맨 위에서 import하면 순환 import가 된다
+        from app.downloader.process.manager.state.state_machine import DownloaderManagerStateMachine
+
+        # super().on_init()이 리스너를 시작하므로, 요청을 받기 전에 상태 머신이 준비돼 있어야 한다
+        self.set_state_machine(DownloaderManagerStateMachine(self))
         super().on_init()
-        self.set_state_component(
-            build_state_map(),
-            E_DOWNLOADER_MANAGER_STATE.WAIT,
-        )
 
     def get_current_state_id(self) -> Optional[E_DOWNLOADER_MANAGER_STATE]:
-        if self._state_component is None:
+        if self._state_machine is None:
             return None
-        current = self._state_component.get_state_manager().get_current_state_id()
+        current = self._state_machine.current_id
         if current is None:
             return None
         assert isinstance(current, E_DOWNLOADER_MANAGER_STATE)
@@ -57,8 +55,8 @@ class DownloaderManager(ImdgBusProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, dto=packet)
 
     def handle_playable_list_response(self, packet: InrPlayableListRep) -> None:
         # 매처 경로(handle_playable_list_group_response)가 후처리 담당 — 개별 handler는 no-op.
@@ -70,7 +68,7 @@ class DownloaderManager(ImdgBusProcess):
         교집합 계산 + PLAYABLE_LIST_REP 송신 + DOWNLOAD_READY 전이를 한 곳에서 수행.
         InnerQueueListener thread에서 실행되지만:
           - send_message_rep_imdg → redis-py thread-safe
-          - change_state → 다음 메인 loop frame에 적용되는 reservation
+          - request → 다음 메인 loop frame에 적용되는 reservation
         """
         from process_category.enum_category import E_CATE
         from protocol.message.process.replay.playable_list import InrPlayableListRep
@@ -88,8 +86,8 @@ class DownloaderManager(ImdgBusProcess):
                 E_PROTOCOL_ID.PLAYABLE_LIST_REP, bridge, None, None,
                 response=make_response_info(E_CODE.INVALID_REQUEST, "module error"),
             )
-            if self._state_component is not None:
-                self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.WAIT)
+            if self._state_machine is not None:
+                self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
             return
 
         # 2) COMPLEATE — packets에서 sensor별 sections를 1초 grid로 펼치기 + N-way 교집합.
@@ -116,8 +114,8 @@ class DownloaderManager(ImdgBusProcess):
         )
 
         # 4) DOWNLOAD_READY 전이 (reservation — 다음 메인 frame에 적용됨)
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY)
 
     def handle_play_request(self, packet: PlayReq) -> None:
         from process_category.enum_category import E_CATE
@@ -139,8 +137,8 @@ class DownloaderManager(ImdgBusProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD, dto=packet)
 
     def handle_play_response(self, packet) -> None:
         # 매처 경로(handle_play_group_response)가 후처리 — 개별 handler는 no-op.
@@ -152,7 +150,7 @@ class DownloaderManager(ImdgBusProcess):
         PLAY_REP 송신 + WAIT 복귀를 한 곳에서 수행.
         InnerQueueListener thread에서 실행되지만:
           - send_message_rep_imdg → redis-py thread-safe
-          - change_state → 다음 메인 loop frame에 적용되는 reservation
+          - request → 다음 메인 loop frame에 적용되는 reservation
         """
         from process_category.enum_category import E_CATE
         from protocol.protocol_code import E_CODE, make_response_info
@@ -174,13 +172,13 @@ class DownloaderManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
 
     def handle_close_request(self, packet: CloseReq) -> None:
         # Close는 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 CLOSE 진입.
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.CLOSE, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.CLOSE, dto=packet)
 
     def handle_close_response(self, packet) -> None:
         # 매처 경로(handle_close_group_response)가 후처리 — 개별 handler는 no-op.
@@ -207,13 +205,13 @@ class DownloaderManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
 
     def handle_stop_request(self, packet: StopReq) -> None:
         # Stop은 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 STOP 진입.
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.STOP, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.STOP, dto=packet)
 
     def handle_stop_response(self, packet) -> None:
         # 매처 경로(handle_stop_group_response)가 후처리 — 개별 handler는 no-op.
@@ -240,5 +238,5 @@ class DownloaderManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_DOWNLOADER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)

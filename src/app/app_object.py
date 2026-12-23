@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 
 from python_library.process.multi_process_manager import MultiProcessManager
-from python_library.process.process import abProcess
+from python_library.process.queue_process import IQueueProcess
 
 from process_category.enum_category import E_CATE_META_ELE
 from process_category.process_category import ProcessCategory
@@ -45,7 +45,7 @@ class MultiProcessManagerApp(abApp):
         self._app_name = app_name
         self._multi_process_manager = MultiProcessManager()
 
-    def add_process(self, process: abProcess):
+    def add_process(self, process: IQueueProcess):
         self._multi_process_manager.append(process)
 
     def get_multi_process_manager(self):

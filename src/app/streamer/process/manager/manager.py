@@ -11,10 +11,7 @@ from protocol.message.imdg.replay.seek import SeekReq
 from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
 
-from app.streamer.process.manager.state import (
-    E_STREAMER_MANAGER_STATE,
-    build_state_map,
-)
+from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
 
 
 class StreamerManager(ImdgBusProcess):
@@ -31,16 +28,17 @@ class StreamerManager(ImdgBusProcess):
         return self._active_sensors
 
     def on_init(self):
+        # 상태 클래스가 StreamerManager를 import하므로 맨 위에서 import하면 순환 import가 된다
+        from app.streamer.process.manager.state.state_machine import StreamerManagerStateMachine
+
+        # super().on_init()이 리스너를 시작하므로, 요청을 받기 전에 상태 머신이 준비돼 있어야 한다
+        self.set_state_machine(StreamerManagerStateMachine(self))
         super().on_init()
-        self.set_state_component(
-            build_state_map(),
-            E_STREAMER_MANAGER_STATE.WAIT,
-        )
 
     def get_current_state_id(self) -> Optional[E_STREAMER_MANAGER_STATE]:
-        if self._state_component is None:
+        if self._state_machine is None:
             return None
-        current = self._state_component.get_state_manager().get_current_state_id()
+        current = self._state_machine.current_id
         if current is None:
             return None
         assert isinstance(current, E_STREAMER_MANAGER_STATE)
@@ -66,8 +64,8 @@ class StreamerManager(ImdgBusProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.PLAY, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.PLAY, dto=packet)
 
     def handle_play_response(self, packet) -> None:
         # 매처 경로(handle_play_group_response)가 후처리 — 개별 handler는 no-op.
@@ -94,8 +92,8 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_pause_request(self, packet: PauseReq) -> None:
         from process_category.enum_category import E_CATE
@@ -111,8 +109,8 @@ class StreamerManager(ImdgBusProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.PAUSE, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.PAUSE, dto=packet)
 
     def handle_pause_response(self, packet) -> None:
         # 매처 경로(handle_pause_group_response)가 후처리 — 개별 handler는 no-op.
@@ -139,8 +137,8 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_seek_request(self, packet: SeekReq) -> None:
         from process_category.enum_category import E_CATE
@@ -158,8 +156,8 @@ class StreamerManager(ImdgBusProcess):
             )
             return
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.SEEK, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.SEEK, dto=packet)
 
     def handle_seek_response(self, packet) -> None:
         # 매처 경로(handle_seek_group_response)가 후처리 — 개별 handler는 no-op.
@@ -186,13 +184,13 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_close_request(self, packet: CloseReq) -> None:
         # Close는 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 CLOSE 진입.
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.CLOSE, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.CLOSE, dto=packet)
 
     def handle_close_response(self, packet) -> None:
         # 매처 경로(handle_close_group_response)가 후처리 — 개별 handler는 no-op.
@@ -219,13 +217,13 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_stop_request(self, packet: StopReq) -> None:
         # Stop은 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 STOP 진입.
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.STOP, state_param_dto=packet)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.STOP, dto=packet)
 
     def handle_stop_response(self, packet) -> None:
         # 매처 경로(handle_stop_group_response)가 후처리 — 개별 handler는 no-op.
@@ -252,5 +250,5 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_component is not None:
-            self._state_component.change_state(E_STREAMER_MANAGER_STATE.WAIT)
+        if self._state_machine is not None:
+            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)

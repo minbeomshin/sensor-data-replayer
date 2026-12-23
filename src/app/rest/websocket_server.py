@@ -77,7 +77,6 @@ class SocketIOServer(abWebSocketServer):
             self._loop = asyncio.get_running_loop()
 
         # Socket.IO event — 외부 클라이언트 → REST_SERVER 진입점
-        @self.sio.on("message")
         async def request(sid: str, message: str):
             parsed_dict = json.loads(message)
 
@@ -93,3 +92,5 @@ class SocketIOServer(abWebSocketServer):
 
             recv_handler = ProtocolMeta.instance().get_receive_handler(protocol_id, receiver_name)
             recv_handler(self.get_parent_process(), wrapper, packet)
+
+        self.sio.on("message", handler=request)

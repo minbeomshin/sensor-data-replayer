@@ -567,8 +567,8 @@ wheels = [
 
 [[package]]
 name = "python-library"
-version = "2.11.1"
-source = { git = "ssh://git@github-personal/minbeomshin/python-library.git?tag=v2.11.1#247145d828082fc5557965ba0885a0d2009a5626" }
+version = "4.0.0"
+source = { git = "ssh://git@github-personal/minbeomshin/python-library.git?tag=v4.0.0#02b0740f6cf54f24575e641a3d347d2e782c5716" }
 dependencies = [
     { name = "argon2-cffi" },
     { name = "boto3" },
@@ -724,7 +724,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.128.0" },
     { name = "jsonpickle", specifier = ">=4.1.1" },
-    { name = "python-library", git = "ssh://git@github-personal/minbeomshin/python-library.git?tag=v2.11.1" },
+    { name = "python-library", git = "ssh://git@github-personal/minbeomshin/python-library.git?tag=v4.0.0" },
     { name = "python-socketio", extras = ["client"], specifier = ">=5.16.0" },
     { name = "redis", specifier = ">=7.1.0" },
     { name = "requests", specifier = ">=2.32.5" },
