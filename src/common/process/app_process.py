@@ -16,7 +16,7 @@ class AppProcess(QueueProcess[str]):
             ProjectConfig.DEFAULT_LOGGING_CONFIG_PATH,
             f"{ProjectConfig.LOGGER_BASE_NAME}.{self.name}",
         )
-        ProjectConfig.set_config(ProjectConfig.DEFAULT_CONFIG_PATH)
+        ProjectConfig.set_config(ProjectConfig.config_path())
 
     def get_app_name(self) -> str:
         return self._app_name

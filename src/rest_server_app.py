@@ -19,7 +19,7 @@ class RestServer(MultiProcessManagerAppFromCate):
 
 
 def main():
-    ProjectConfig.set_config(ProjectConfig.DEFAULT_CONFIG_PATH)
+    ProjectConfig.set_config(ProjectConfig.config_path())
 
     ProcessCategory.instance().register_rest_server()
 

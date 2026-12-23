@@ -78,9 +78,10 @@ flowchart TB
 sensor-data-replayer/
 ├── conf/
 │   ├── application.conf           # 서비스 설정 (Redis, REST, Storage 등)
+│   ├── application.test.conf      # e2e 테스트용 설정 (로컬 원본·캐시, 송출 127.0.0.1)
 │   └── logging.conf               # 로깅 설정
 ├── scripts/
-│   ├── dev.sh                     # 3 프로세스 + test_client 통합 실행
+│   ├── dev.sh                     # e2e 테스트(tests/test_client)를 테스트용 설정으로 실행
 │   └── seed_storage.py            # 통합 테스트용 더미 데이터 generator
 ├── src/
 │   ├── app/
@@ -104,9 +105,8 @@ sensor-data-replayer/
 │   ├── downloader_app.py          # 다운로더 진입점
 │   └── streamer_app.py            # 스트리머 진입점
 └── tests/
-    ├── test_client/               # socket.io 클라이언트 통합 테스트 (시나리오별 분할)
-    ├── test_process_category/
-    └── test_state/
+    ├── test_client/               # socket.io 클라이언트 e2e 테스트 (시나리오별 분할, 테스트마다 앱 4개를 띄움)
+    └── test_process_category/
 ```
 
 ## 사전 요구사항
@@ -129,6 +129,8 @@ uv sync --dev
 ## 설정
 
 `conf/application.conf`를 환경에 맞게 수정합니다. 모든 키는 `UPPER_SNAKE_CASE`.
+다른 설정 파일로 띄우려면 환경 변수 `REPLAYER_CONFIG_PATH`에 경로를 준다(앱이 띄우는 하위 프로세스도 같은 파일을 읽는다).
+`ROOT`가 상대 경로면 앱을 띄운 위치(저장소 루트) 기준으로 푼다.
 
 ```ini
 [COMMON]
@@ -136,8 +138,9 @@ PROJECT_NAME = sensor-data-replayer
 CHANNEL_NAME = test           ; Redis pub/sub 채널명
 
 [STORAGE]
-ROOT = /home/.../sensor-data-replayer/data   ; LocalStorage 루트 (원본 소스 — 운영 시 S3/MinIO 대체 예정)
-PREFIX = raw
+TYPE = S3                     ; 원본 저장소: S3 또는 LOCAL (없으면 S3)
+ROOT = /oncx-dev-common-assets-bucket   ; S3는 /<bucket>, LOCAL은 로컬 디렉터리
+PREFIX = test/split
 
 [STORAGE_CACHE]
 ROOT = /home/.../sensor-data-replayer/data   ; Downloader가 받은 데이터를 저장하는 로컬 캐시
@@ -175,11 +178,12 @@ FILE_REFIND_SLEEP_TIME = 0.1
 ### 스토리지 레이아웃
 
 ```
-{ROOT}/{PREFIX}/{vehicle_id}/{category}/{sensor_id_lower}/{yyyyMMdd}/{HH}/{MM}/seed_{ts}.{ext}
+{ROOT}/{PREFIX}/{vehicle_id}/{category}/{sensor_id}/{yyyyMMdd}/{HH}/{MM}/<이름>_{ts}.pcap
 ```
 
 - `category`: `lidar` / `gnss` / `camera` (sensor_id로부터 자동 결정)
-- 파일명 끝 14자리(`YYYYMMDDHHMMSS`)에서 timestamp 추출
+- `sensor_id`는 요청의 대소문자 그대로 쓴다(예: `AT128_ROOF_FRONT`)
+- 파일명 끝 14자리(`YYYYMMDDHHMMSS`)에서 timestamp 추출. 캐시에는 `{sensor_id}_{ts}.pcap`으로 저장한다
 - 분 단위 디렉터리 파티션 (S3 prefix 효율 + 파일 수 분산)
 
 ## 실행
@@ -200,46 +204,30 @@ uv run python src/downloader_app.py
 uv run python src/streamer_app.py
 ```
 
-또는 [scripts/dev.sh](scripts/dev.sh)로 4개 프로세스를 띄우고 test_client 시나리오까지 한 번에 실행:
-
-```bash
-./scripts/dev.sh
-```
+e2e 테스트는 앱을 직접 띄우므로 위 프로세스를 따로 띄우지 않는다(아래 "통합 테스트").
 
 ## 통합 테스트
 
-LocalStorage용 더미 데이터를 생성하고 클라이언트로 요청을 보내 응답까지 검증.
+`tests/test_client`는 UI 대신 Socket.IO로 요청을 보내고 응답과 UDP 송출까지 확인하는 e2e 테스트다. AWS 자격 증명 없이 로컬에서 돈다.
 
 ```bash
-# 1. 더미 데이터 시드 (모든 19개 센서, 1분 분량)
-uv run python scripts/seed_storage.py
+# 1. Redis 띄우기 (설정의 IMDG 주소, 기본 127.0.0.1:6379)
+docker run -d --rm --name replayer-redis -p 127.0.0.1:6379:6379 redis:7.2
 
-# 또는 커스텀
-uv run python scripts/seed_storage.py \
-    --vehicle-id vehicle-001 \
-    --sensors AT128_ROOF_FRONT,GNSS \
-    --start 20240101120000 \
-    --end 20240101120300
+# 2. e2e 실행 (REPLAYER_CONFIG_PATH=conf/application.test.conf로 pytest를 돌린다)
+./scripts/dev.sh
+./scripts/dev.sh -k test_play_then_seek   # 인자는 pytest에 그대로 넘긴다
 
-# 2. 4 프로세스 띄우기 (위 "실행" 섹션 참고)
-
-# 3. 시나리오별 테스트 클라이언트 (Socket.IO 송수신 + UDP 수신 검증)
-uv run pytest tests/test_client/test_playable_list.py -v -s
-uv run pytest tests/test_client/test_play.py         -v -s
-uv run pytest tests/test_client/test_pause.py        -v -s
-uv run pytest tests/test_client/test_seek.py         -v -s
-uv run pytest tests/test_client/test_close.py        -v -s
-uv run pytest tests/test_client/test_stop.py         -v -s
-# UDP 송출까지 검증하는 lifecycle 시나리오
-uv run pytest tests/test_client/test_pause_udp.py    -v -s
-uv run pytest tests/test_client/test_stop_udp.py     -v -s
-uv run pytest tests/test_client/test_close_udp.py    -v -s
-
-# 4. 정리
-uv run python scripts/seed_storage.py --clean
+# 3. 정리
+docker stop replayer-redis
 ```
 
-`scripts/dev.sh`는 위 시나리오들을 4 프로세스 기동과 함께 한 번에 실행합니다.
+- 테스트용 설정(`conf/application.test.conf`)은 원본을 로컬 `data/e2e/source`에서, 캐시를 `data/e2e/cache`에 두고, 모든 센서를 `127.0.0.1`로 송출한다.
+- conftest가 원본 경로에 가짜 PCAP(센서 2개, 4초, 1초 파일마다 0.1초 간격 패킷 10개)을 만들고 끝나면 지운다.
+- 테스트마다 앱 4개를 새로 띄우고 끝나면 프로세스 그룹째 내린다. 앱 출력은 `data/e2e/logs/<테스트>/`에 남는다.
+- 채널·스트림·그룹 이름이 기본 설정과 달라 같은 Redis에 개발용 앱이 떠 있어도 메시지가 섞이지 않는다. 다만 REST 포트(9999)는 같으므로, 이미 떠 있는 서버가 있으면 테스트가 바로 실패한다.
+- 원본이 LOCAL이 아닌 설정(기본 `application.conf`)으로 `uv run pytest`를 돌리면 e2e는 skip한다.
+- `test_pause_udp`는 #128(재생 응답 뒤 StreamerManager가 WAIT로 돌아가 Pause를 거절함) 때문에 xfail이다. #128을 고치면 strict xfail이라 실패로 알려 주므로 표시를 지운다.
 
 ## 개발
 
