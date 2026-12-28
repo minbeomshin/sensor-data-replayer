@@ -227,7 +227,6 @@ docker stop replayer-redis
 - 테스트마다 앱 4개를 새로 띄우고 끝나면 프로세스 그룹째 내린다. 앱 출력은 `data/e2e/logs/<테스트>/`에 남는다.
 - 채널·스트림·그룹 이름이 기본 설정과 달라 같은 Redis에 개발용 앱이 떠 있어도 메시지가 섞이지 않는다. 다만 REST 포트(9999)는 같으므로, 이미 떠 있는 서버가 있으면 테스트가 바로 실패한다.
 - 원본이 LOCAL이 아닌 설정(기본 `application.conf`)으로 `uv run pytest`를 돌리면 e2e는 skip한다.
-- `test_pause_udp`는 #128(재생 응답 뒤 StreamerManager가 WAIT로 돌아가 Pause를 거절함) 때문에 xfail이다. #128을 고치면 strict xfail이라 실패로 알려 주므로 표시를 지운다.
 
 ## 개발
 
@@ -289,6 +288,11 @@ UI 클라이언트는 Socket.IO `message` 이벤트로 JSON 메시지를 전송�
 | `PD_500` / `PD_501` (SEEK)       | UI ↔ REST | 특정 timestamp로 이동 |
 | `PD_300` / `PD_301` (CLOSE)      | UI ↔ REST | 세션 종료 |
 | `PD_600` / `PD_601` (STOP)       | UI ↔ REST | 재생 중지 |
+
+Streamer는 재생이 끝나거나 중지·종료될 때까지 재생 상태를 유지한다.
+
+- 일시정지는 재생 중에만, seek는 재생 중과 일시정지 중에 받는다. 일시정지 중에 seek하면 그 위치부터 다시 송출한다.
+- 새 재생 요청은 재생 중과 일시정지 중에는 `INVALID_REQUEST`로 거절한다. 모든 센서가 끝까지 송출했거나 STOP/CLOSE를 보낸 뒤에 받는다.
 
 `section_list`의 각 element는 `[startTime, endTime]` 1초 단위 연속 구간 — 모든 요청 센서가 그 구간에 데이터를 가지고 있음을 보장.
 

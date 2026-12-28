@@ -8,7 +8,6 @@ from app.streamer.process.module.state.helper.pcap_reader_thread import PcapRead
 from app.streamer.process.module.state.helper.pcap_sender_thread import PcapSenderThread
 
 ReadyCallback = Callable[[float], None]
-CompleteCallback = Callable[[], None]
 ErrorCallback = Callable[[Exception], None]
 
 
@@ -40,7 +39,6 @@ class PcapPlayer:
         file_refind_count: int = 3,
         file_refind_sleep_time: float = 0.1,
         on_ready: Optional[ReadyCallback] = None,
-        on_complete: Optional[CompleteCallback] = None,
         on_error: Optional[ErrorCallback] = None,
     ) -> None:
         self._storage_root = storage_root
@@ -51,7 +49,6 @@ class PcapPlayer:
         self._file_refind_count = file_refind_count
         self._file_refind_sleep_time = file_refind_sleep_time
         self._on_ready = on_ready
-        self._on_complete = on_complete
         self._on_error = on_error
         self._end_time = end_time   # seek 시 새 start_time과 결합
 
@@ -61,7 +58,6 @@ class PcapPlayer:
             pool=self._pool,
             target_ip=target_ip,
             target_port=target_port,
-            on_complete=on_complete,
             on_error=on_error,
         )
 
@@ -97,9 +93,12 @@ class PcapPlayer:
 
         end_time은 init 시점 값 유지. sender는 pause 중이면 resume 포함.
         """
+        if not self._sender.is_alive():
+            raise RuntimeError("sender is not running")
         self._reader.stop()
         self._reader.join()
         self._pool.clear()
+        self._sender.discard_popped()
         self._reader = self._make_reader(start_time, self._end_time)
         self._reader.start()
         self._sender.resume()
@@ -122,6 +121,14 @@ class PcapPlayer:
     @property
     def pool(self) -> PcapPool:
         return self._pool
+
+    @property
+    def is_ended(self) -> bool:
+        """읽은 패킷을 끝까지 보냈거나 송출이 오류로 멈췄다. seek하면 다시 False가 된다."""
+        if not self._sender.is_alive():
+            return True
+        # pool이 빈 것을 먼저 보고 idle을 봐야 한다(PcapSenderThread._send_loop의 순서와 짝).
+        return self._reader.is_finished() and self._pool.is_empty and self._sender.is_idle()
 
     @property
     def is_paused(self) -> bool:

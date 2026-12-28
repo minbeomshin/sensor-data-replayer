@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from python_library.state import abState
+from python_library.state import Transition, abState
 
 from protocol.message.imdg.replay.play import PlayReq
 
@@ -12,6 +12,9 @@ class PlayState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
     def on_enter(self, owner: StreamerManager, dto: object) -> None:
         from protocol.protocol_meta import E_PROTOCOL_ID
 
+        # seek가 끝났거나 일시정지가 실패해 돌아온 경우 — 모듈은 이미 재생 중이다.
+        if dto is None:
+            return
         if not isinstance(dto, PlayReq):
             raise TypeError(f"PlayState requires PlayReq: {dto!r}")
 
@@ -28,5 +31,7 @@ class PlayState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
             rep_protocol_id=E_PROTOCOL_ID.INR_PLAY_REP,
         )
 
-    def on_proc_every_frame(self, owner: StreamerManager) -> None:
-        pass
+    def on_proc_every_frame(self, owner: StreamerManager) -> Transition[E_STREAMER_MANAGER_STATE] | None:
+        if owner.is_playback_ended():
+            return Transition(E_STREAMER_MANAGER_STATE.WAIT)
+        return None

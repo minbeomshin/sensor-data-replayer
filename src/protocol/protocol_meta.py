@@ -32,6 +32,7 @@ class E_PROTOCOL_ID(Enum):
     PLAY_REP = "201"
     INR_PLAY_REQ = "-200"
     INR_PLAY_REP = "-201"
+    INR_PLAY_END_NOTI = "-202"
 
     PD_PAUSE_REQ = "PD_400"
     PD_PAUSE_REP = "PD_401"
@@ -105,7 +106,7 @@ class ProtocolMeta(Singleton):
         from protocol.message.imdg.replay.stop import StopReq, StopRep
         from protocol.message.process.replay.close import InrCloseReq, InrCloseRep
         from protocol.message.process.replay.pause import InrPauseReq, InrPauseRep
-        from protocol.message.process.replay.play import InrPlayReq, InrPlayRep
+        from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti
         from protocol.message.process.replay.playable_list import InrPlayableListReq, InrPlayableListRep
         from protocol.message.process.replay.seek import InrSeekReq, InrSeekRep
         from protocol.message.process.replay.stop import InrStopReq, InrStopRep
@@ -356,6 +357,22 @@ class ProtocolMeta(Singleton):
                 inr_group_receive_handlers={
                     E_CATE.STREAMER: ProtocolHandler.inr_streamer_play_response_group,
                     E_CATE.DOWNLOADER: ProtocolHandler.inr_downloader_play_response_group,
+                },
+            ),
+        )
+
+        # INR_PLAY_END_NOTI → STREAMER (Manager)
+        self._register(
+            E_PROTOCOL_ID.INR_PLAY_END_NOTI,
+            ProtocolEntry(
+                factory=lambda sender, receiver: InrPlayEndNoti(
+                    protocol_id=E_PROTOCOL_ID.INR_PLAY_END_NOTI.value,
+                    sender=sender,
+                    receiver=receiver,
+                ),
+                decoder=InrPlayEndNoti.from_json,
+                receive_handlers={
+                    E_CATE.STREAMER: ProtocolHandler.inr_streamer_play_end_noti,
                 },
             ),
         )

@@ -26,6 +26,8 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
     def on_enter(self, owner: StreamerModule, dto: object) -> Transition[E_STREAMER_MODULE_STATE] | None:
         if not isinstance(dto, InrPlayReq):
             raise TypeError(f"PlayState requires InrPlayReq: {dto!r}")
+        # 이전 재생의 player가 남아 있으면 같은 포트로 겹쳐 송출하므로 먼저 닫는다.
+        owner.close_player()
         self._ready_fired = False
         self._error = None
 
@@ -68,6 +70,7 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
         if self._error is not None:
             self.__send_invalid_request(owner, str(self._error))
             self._error = None
+            owner.close_player()
             return Transition(E_STREAMER_MODULE_STATE.WAIT)
 
         # ready 발화 시 OK 응답 + WAIT 복귀 (sender는 background에서 계속)

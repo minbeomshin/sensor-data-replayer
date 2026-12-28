@@ -34,7 +34,7 @@ from protocol.message.imdg.replay.stop import StopReq, StopRep
 from protocol.message.message import IMessage
 from protocol.message.process.replay.close import InrCloseReq, InrCloseRep
 from protocol.message.process.replay.pause import InrPauseReq, InrPauseRep
-from protocol.message.process.replay.play import InrPlayReq, InrPlayRep
+from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti
 from protocol.message.process.replay.playable_list import InrPlayableListReq, InrPlayableListRep
 from protocol.message.process.replay.seek import InrSeekReq, InrSeekRep
 from protocol.message.process.replay.stop import InrStopReq, InrStopRep
@@ -365,6 +365,15 @@ class ProtocolHandler:
         assert isinstance(process, DownloaderManager)
         assert isinstance(packet, InrStopRep)
         process.handle_stop_response(packet)
+
+    # ============================================================
+    # PROCESS (INR) noti — 앱 내 통신 (Manager)
+    # ============================================================
+    @staticmethod
+    def inr_streamer_play_end_noti(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
+        assert isinstance(process, StreamerManager)
+        assert isinstance(packet, InrPlayEndNoti)
+        process.handle_play_end_noti(packet)
 
     # ============================================================
     # Group dispatchers (Manager) — 시그니처 다름 (process, pair_state, packets)

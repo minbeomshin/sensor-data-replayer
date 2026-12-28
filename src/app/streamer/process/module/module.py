@@ -25,12 +25,38 @@ class StreamerModule(QueueControlProcess):
         self._storage_root: str = ""
         self._storage_prefix: str = ""
         self._player: Optional[PcapPlayer] = None
+        self._end_notified: bool = False
 
     def get_player(self) -> Optional[PcapPlayer]:
         return self._player
 
     def set_player(self, player: Optional[PcapPlayer]) -> None:
         self._player = player
+        self._end_notified = False
+
+    def close_player(self) -> None:
+        if self._player is not None:
+            self._player.close()
+        self.set_player(None)
+
+    def seek_player(self, start_time: str) -> None:
+        if self._player is None:
+            raise RuntimeError("player not active")
+        self._player.seek(start_time)
+        self._end_notified = False
+
+    def notify_play_end(self) -> None:
+        """재생이 끝났으면 Manager에 한 번 알린다. player는 seek로 다시 재생할 수 있게 남겨 둔다."""
+        from process_category.enum_category import E_CATE
+        from protocol.protocol_meta import E_PROTOCOL_ID
+
+        if self._player is None or self._end_notified or not self._player.is_ended:
+            return
+        self._end_notified = True
+        self.send_message_noti_inner_queue(
+            E_PROTOCOL_ID.INR_PLAY_END_NOTI,
+            E_CATE.E_STREAMER.E_COMMON.STREAMER_MANAGER,
+        )
 
     def on_init(self):
         # 상태 클래스가 StreamerModule를 import하므로 맨 위에서 import하면 순환 import가 된다

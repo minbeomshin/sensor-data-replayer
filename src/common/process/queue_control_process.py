@@ -71,6 +71,15 @@ class QueueControlProcess(StepProcess):
             protocol_id, receiver_process_name, *args, response=response
         )
 
+    def send_message_noti_inner_queue(
+        self,
+        protocol_id,
+        receiver_process_name: str,
+        *args,
+    ) -> None:
+        assert self._inner_queue_bus is not None
+        self._inner_queue_bus.send_message_noti_inner_queue(protocol_id, receiver_process_name, *args)
+
     # ---------------------------
     # INR group matcher
     # ---------------------------

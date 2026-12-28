@@ -67,3 +67,19 @@ class InnerQueueBus(abEventBus[QueueControlProcess]):
         factory = ProtocolMeta.instance().get_protocol_factory(protocol_id)
         packet = factory(sender, receiver, *args, response=response)
         self._wrap_and_send(receiver_process_name, packet)
+
+    def send_message_noti_inner_queue(
+        self,
+        protocol_id,
+        receiver_process_name: str,
+        *args,
+    ) -> None:
+        from protocol.protocol_meta import ProtocolMeta
+        from protocol.protocol_owner import ProtocolOwner
+
+        app_name = self._parent_process.get_app_name()
+        sender = ProtocolOwner.build(app_name, self._parent_process.name)
+        receiver = ProtocolOwner.build(app_name, receiver_process_name)
+        factory = ProtocolMeta.instance().get_protocol_factory(protocol_id)
+        packet = factory(sender, receiver, *args)
+        self._wrap_and_send(receiver_process_name, packet)

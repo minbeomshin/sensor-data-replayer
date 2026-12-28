@@ -10,6 +10,8 @@ from protocol.message.imdg.replay.play import PlayReq
 from protocol.message.imdg.replay.seek import SeekReq
 from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
+from protocol.message.process.replay.play import InrPlayEndNoti
+from protocol.message.process.replay.seek import InrSeekRep
 
 from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
 
@@ -20,12 +22,19 @@ class StreamerManager(ImdgBusProcess):
         self.enable_inr_matcher()
         # PLAY 시점에 저장 — PAUSE/SEEK/CLOSE/STOP broadcast 시 동일 sensor 집합 사용.
         self._active_sensors: list[str] = []
+        self._ended_sensors: set[str] = set()
+        self._play_failed: bool = False
 
     def set_active_sensors(self, sensors: list[str]) -> None:
         self._active_sensors = sensors
+        self._ended_sensors.clear()
+        self._play_failed = False
 
     def get_active_sensors(self) -> list[str]:
         return self._active_sensors
+
+    def is_playback_ended(self) -> bool:
+        return self._play_failed or self._ended_sensors.issuperset(self._active_sensors)
 
     def on_init(self):
         # 상태 클래스가 StreamerManager를 import하므로 맨 위에서 import하면 순환 import가 된다
@@ -43,6 +52,13 @@ class StreamerManager(ImdgBusProcess):
             return None
         assert isinstance(current, E_STREAMER_MANAGER_STATE)
         return current
+
+    def __request_from(self, expected: E_STREAMER_MANAGER_STATE, target: E_STREAMER_MANAGER_STATE) -> None:
+        """응답을 기다리는 사이 들어온 Stop/Close를 덮어쓰지 않고 전환한다."""
+        from app.streamer.process.manager.state.state_machine import StreamerManagerStateMachine
+
+        assert isinstance(self._state_machine, StreamerManagerStateMachine)
+        self._state_machine.request_from(expected, target)
 
     def handle_play_request(self, packet: PlayReq) -> None:
         from process_category.enum_category import E_CATE
@@ -82,6 +98,10 @@ class StreamerManager(ImdgBusProcess):
         )
 
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
+            # 일부 센서만 실패하면 나머지는 이미 송출 중이다. 그대로 두면 다음 재생과 겹쳐 송출된다.
+            self.broadcast_message_req_inner_queue(E_PROTOCOL_ID.INR_STOP_REQ, self.get_active_sensors())
+            # 응답 전에 온 일시정지·seek로 이미 PLAY가 아닐 수 있어, 전환은 각 상태가 재생 종료를 보고 한다.
+            self._play_failed = True
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAY_REP, bridge,
                 response=make_response_info(E_CODE.INVALID_REQUEST, "module error"),
@@ -92,8 +112,10 @@ class StreamerManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_machine is not None:
-            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
+    def handle_play_end_noti(self, packet: InrPlayEndNoti) -> None:
+        from protocol.protocol_owner import ProtocolOwner
+
+        self._ended_sensors.add(ProtocolOwner.get_process_name(packet.sender))
 
     def handle_pause_request(self, packet: PauseReq) -> None:
         from process_category.enum_category import E_CATE
@@ -127,6 +149,7 @@ class StreamerManager(ImdgBusProcess):
         )
 
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
+            self.__request_from(E_STREAMER_MANAGER_STATE.PAUSE, E_STREAMER_MANAGER_STATE.PLAY)
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PAUSE_REP, bridge,
                 response=make_response_info(E_CODE.INVALID_REQUEST, "module error"),
@@ -136,9 +159,6 @@ class StreamerManager(ImdgBusProcess):
                 E_PROTOCOL_ID.PAUSE_REP, bridge,
                 response=make_response_info(E_CODE.OK),
             )
-
-        if self._state_machine is not None:
-            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_seek_request(self, packet: SeekReq) -> None:
         from process_category.enum_category import E_CATE
@@ -159,9 +179,13 @@ class StreamerManager(ImdgBusProcess):
         if self._state_machine is not None:
             self._state_machine.request(E_STREAMER_MANAGER_STATE.SEEK, dto=packet)
 
-    def handle_seek_response(self, packet) -> None:
-        # 매처 경로(handle_seek_group_response)가 후처리 — 개별 handler는 no-op.
-        pass
+    def handle_seek_response(self, packet: InrSeekRep) -> None:
+        # 먼저 끝난 센서도 seek하면 다시 송출한다. 센서별 메시지는 순서대로 오므로, 응답마다 지워야
+        # seek 전에 온 종료 알림만 지우고 seek 뒤에 온 것은 남긴다.
+        from protocol.protocol_owner import ProtocolOwner
+
+        if packet.response is not None and packet.response.code == "OK":
+            self._ended_sensors.discard(ProtocolOwner.get_process_name(packet.sender))
 
     def handle_seek_group_response(self, pair_state: E_PROTOCOL_PAIR_STATE, packets: list[IMessage]) -> None:
         from process_category.enum_category import E_CATE
@@ -173,6 +197,10 @@ class StreamerManager(ImdgBusProcess):
             E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE
         )
 
+        # 모듈은 seek하면 일시정지도 풀고 송출하므로, 일시정지 중에 받은 seek도 PLAY로 간다.
+        # 응답을 보고 바로 온 요청이 거절되지 않게 응답보다 먼저 전환한다.
+        self.__request_from(E_STREAMER_MANAGER_STATE.SEEK, E_STREAMER_MANAGER_STATE.PLAY)
+
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.SEEK_REP, bridge,
@@ -183,9 +211,6 @@ class StreamerManager(ImdgBusProcess):
                 E_PROTOCOL_ID.SEEK_REP, bridge,
                 response=make_response_info(E_CODE.OK),
             )
-
-        if self._state_machine is not None:
-            self._state_machine.request(E_STREAMER_MANAGER_STATE.WAIT)
 
     def handle_close_request(self, packet: CloseReq) -> None:
         # Close는 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 CLOSE 진입.
