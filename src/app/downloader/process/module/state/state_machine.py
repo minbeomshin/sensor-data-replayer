@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from python_library.state import StateMachine
-
 from app.downloader.process.module.module import DownloaderModule
 from app.downloader.process.module.state.close import CloseState
 from app.downloader.process.module.state.download import DownloadState
@@ -12,9 +10,10 @@ from app.downloader.process.module.state.playable import PlayableState
 from app.downloader.process.module.state.state_enum import E_DOWNLOADER_MODULE_STATE
 from app.downloader.process.module.state.stop import StopState
 from app.downloader.process.module.state.wait import WaitState
+from common.state.locked_state_machine import LockedStateMachine
 
 
-class DownloaderModuleStateMachine(StateMachine[DownloaderModule, E_DOWNLOADER_MODULE_STATE]):
+class DownloaderModuleStateMachine(LockedStateMachine[DownloaderModule, E_DOWNLOADER_MODULE_STATE]):
     STATES: ClassVar = {
         E_DOWNLOADER_MODULE_STATE.WAIT: WaitState,
         E_DOWNLOADER_MODULE_STATE.PLAYABLE: PlayableState,

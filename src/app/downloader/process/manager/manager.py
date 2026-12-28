@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from common.process.imdg_bus_process import ImdgBusProcess
+from common.state.locked_state_machine import LockedStateMachine
 from protocol.inr_protocol_matcher.inr_pair_state import E_PROTOCOL_PAIR_STATE
 from protocol.message.imdg.replay.close import CloseReq
 from protocol.message.imdg.replay.play import PlayReq
@@ -21,6 +22,15 @@ class DownloaderManager(ImdgBusProcess):
         # broadcast scatter-gather 응답 누적 매처 활성화
         # 매처가 발화한 group handler에서 후처리 일괄 수행 — PlayableState는 broadcast만.
         self.enable_inr_matcher()
+        # 목록을 요청한 뒤 아직 Stop/Close로 초기화하지 않은 센서. 일부만 재생하거나 하나가 실패해도 나머지는
+        # DOWNLOAD_READY나 DOWNLOAD에 남으므로, 다음 목록이 와도 지우지 않고 모아 둔다.
+        self._active_sensors: list[str] = []
+
+    def add_active_sensors(self, sensors: list[str]) -> None:
+        self._active_sensors = list(dict.fromkeys([*self._active_sensors, *sensors]))
+
+    def get_active_sensors(self) -> list[str]:
+        return self._active_sensors
 
     def on_init(self):
         # 상태 클래스가 DownloaderManager를 import하므로 맨 위에서 import하면 순환 import가 된다
@@ -30,14 +40,19 @@ class DownloaderManager(ImdgBusProcess):
         self.set_state_machine(DownloaderManagerStateMachine(self))
         super().on_init()
 
-    def get_current_state_id(self) -> Optional[E_DOWNLOADER_MANAGER_STATE]:
-        if self._state_machine is None:
-            return None
-        current = self._state_machine.current_id
-        if current is None:
-            return None
-        assert isinstance(current, E_DOWNLOADER_MANAGER_STATE)
-        return current
+    def __next_state_id(self) -> Optional[E_DOWNLOADER_MANAGER_STATE]:
+        """아직 적용되지 않은 요청까지 반영한 상태. 현재 상태만 보면 방금 받은 Stop/Close를 다음 요청이 덮어쓴다."""
+        assert isinstance(self._state_machine, LockedStateMachine)
+        return self._state_machine.next_id
+
+    def __request_from(self, expected: E_DOWNLOADER_MANAGER_STATE, target: E_DOWNLOADER_MANAGER_STATE) -> bool:
+        """응답을 기다리는 사이 들어온 Stop/Close를 덮어쓰지 않고 전환한다."""
+        assert isinstance(self._state_machine, LockedStateMachine)
+        return self._state_machine.request_from(expected, target)
+
+    def __finish_reset(self, state_id: E_DOWNLOADER_MANAGER_STATE, pair_state: E_PROTOCOL_PAIR_STATE) -> None:
+        if self.__request_from(state_id, E_DOWNLOADER_MANAGER_STATE.WAIT) and pair_state != E_PROTOCOL_PAIR_STATE.ERROR:
+            self._active_sensors = []
 
     def handle_playable_list_request(self, packet: PlayableListReq) -> None:
         from process_category.enum_category import E_CATE
@@ -45,7 +60,7 @@ class DownloaderManager(ImdgBusProcess):
         from protocol.protocol_owner import ProtocolOwner
         from protocol.protocol_code import E_CODE, make_response_info
 
-        if self.get_current_state_id() != E_DOWNLOADER_MANAGER_STATE.WAIT:
+        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.WAIT:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAYABLE_LIST_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
@@ -82,12 +97,13 @@ class DownloaderManager(ImdgBusProcess):
 
         # 1) ERROR — INVALID_REQUEST 응답 후 WAIT 복귀
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
+            # Close가 먼저 왔으면 이미 취소로 응답했다.
+            if not self.__request_from(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, E_DOWNLOADER_MANAGER_STATE.WAIT):
+                return
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAYABLE_LIST_REP, bridge, None, None,
                 response=make_response_info(E_CODE.INVALID_REQUEST, "module error"),
             )
-            if self._state_machine is not None:
-                self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
             return
 
         # 2) COMPLEATE — packets에서 sensor별 sections를 1초 grid로 펼치기 + N-way 교집합.
@@ -104,7 +120,11 @@ class DownloaderManager(ImdgBusProcess):
 
         playable_list = SectionElementContainer.calculate_intersection(*one_dim_lists)
 
-        # 3) PLAYABLE_LIST_REP 송신
+        # 3) DOWNLOAD_READY 전이 (reservation — 다음 메인 frame에 적용됨). Close가 먼저 왔으면 이미 취소로 응답했다.
+        if not self.__request_from(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY):
+            return
+
+        # 4) PLAYABLE_LIST_REP 송신
         self.send_message_rep_imdg(
             E_PROTOCOL_ID.PLAYABLE_LIST_REP,
             bridge,
@@ -112,10 +132,6 @@ class DownloaderManager(ImdgBusProcess):
             playable_list,
             response=make_response_info(E_CODE.OK),
         )
-
-        # 4) DOWNLOAD_READY 전이 (reservation — 다음 메인 frame에 적용됨)
-        if self._state_machine is not None:
-            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY)
 
     def handle_play_request(self, packet: PlayReq) -> None:
         from process_category.enum_category import E_CATE
@@ -129,7 +145,7 @@ class DownloaderManager(ImdgBusProcess):
         if not ProtocolOwner.is_owner(packet.receiver, E_CATE.DOWNLOADER):
             return
 
-        if self.get_current_state_id() != E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY:
+        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAY_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
@@ -161,6 +177,8 @@ class DownloaderManager(ImdgBusProcess):
             E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE
         )
 
+        self.__request_from(E_DOWNLOADER_MANAGER_STATE.DOWNLOAD, E_DOWNLOADER_MANAGER_STATE.WAIT)
+
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAY_REP, bridge,
@@ -172,11 +190,22 @@ class DownloaderManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_machine is not None:
-            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
-
     def handle_close_request(self, packet: CloseReq) -> None:
+        from process_category.enum_category import E_CATE
+        from protocol.protocol_code import E_CODE, make_response_info
+        from protocol.protocol_meta import E_PROTOCOL_ID
+        from protocol.protocol_owner import ProtocolOwner
+
         # Close는 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 CLOSE 진입.
+        # 찾던 목록은 버려지므로 기다리는 쪽에 취소를 알린다.
+        if self.__next_state_id() == E_DOWNLOADER_MANAGER_STATE.PLAYABLE:
+            self.send_message_rep_imdg(
+                E_PROTOCOL_ID.PLAYABLE_LIST_REP,
+                ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
+                None,
+                None,
+                response=make_response_info(E_CODE.INVALID_REQUEST, "cancelled by close"),
+            )
         if self._state_machine is not None:
             self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.CLOSE, dto=packet)
 
@@ -194,6 +223,8 @@ class DownloaderManager(ImdgBusProcess):
             E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE
         )
 
+        self.__finish_reset(E_DOWNLOADER_MANAGER_STATE.CLOSE, pair_state)
+
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.CLOSE_REP, bridge,
@@ -205,13 +236,14 @@ class DownloaderManager(ImdgBusProcess):
                 response=make_response_info(E_CODE.OK),
             )
 
-        if self._state_machine is not None:
-            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)
-
     def handle_stop_request(self, packet: StopReq) -> None:
-        # Stop은 어떤 state에서든 의미 있음(현재 활성 흐름 종료) — state 체크 생략하고 일단 STOP 진입.
-        if self._state_machine is not None:
+        # 센서 하나가 실패하면 Manager는 WAIT로 돌아오지만 나머지 센서는 계속 내려받으므로 WAIT에서도 정지를 보낸다.
+        stoppable = (E_DOWNLOADER_MANAGER_STATE.DOWNLOAD, E_DOWNLOADER_MANAGER_STATE.WAIT)
+        if self.__next_state_id() in stoppable and self._state_machine is not None:
             self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.STOP, dto=packet)
+            return
+        # 재생 중에 다음 목록을 받아 두고 정지한 뒤 재생할 수 있게, 목록을 찾거나 받아 둔 상태는 바꾸지 않는다.
+        self.handle_stop_group_response(E_PROTOCOL_PAIR_STATE.COMPLEATE, [])
 
     def handle_stop_response(self, packet) -> None:
         # 매처 경로(handle_stop_group_response)가 후처리 — 개별 handler는 no-op.
@@ -227,6 +259,8 @@ class DownloaderManager(ImdgBusProcess):
             E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE
         )
 
+        self.__finish_reset(E_DOWNLOADER_MANAGER_STATE.STOP, pair_state)
+
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.STOP_REP, bridge,
@@ -237,6 +271,3 @@ class DownloaderManager(ImdgBusProcess):
                 E_PROTOCOL_ID.STOP_REP, bridge,
                 response=make_response_info(E_CODE.OK),
             )
-
-        if self._state_machine is not None:
-            self._state_machine.request(E_DOWNLOADER_MANAGER_STATE.WAIT)

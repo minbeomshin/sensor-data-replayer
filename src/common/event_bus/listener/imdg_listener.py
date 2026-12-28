@@ -33,9 +33,10 @@ class ImdgListener(abListener[ImdgBusProcess]):
                 log.info(f"[IMDG RECV] {wrapper.summary(packet)}")
                 log.debug(f"[IMDG RECV payload] {envelope}")
 
-                ProtocolMeta.instance().get_receive_handler(wrapper.protocol_id, receiver)(
-                    self._parent_process, wrapper, packet
-                )
+                with self._parent_process.message_lock():
+                    ProtocolMeta.instance().get_receive_handler(wrapper.protocol_id, receiver)(
+                        self._parent_process, wrapper, packet
+                    )
 
         time.sleep(0.001)
         pass

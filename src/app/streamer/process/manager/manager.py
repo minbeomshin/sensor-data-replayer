@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from common.process.imdg_bus_process import ImdgBusProcess
+from common.state.locked_state_machine import LockedStateMachine
 from protocol.inr_protocol_matcher.inr_pair_state import E_PROTOCOL_PAIR_STATE
 from protocol.message.imdg.replay.close import CloseReq
 from protocol.message.imdg.replay.pause import PauseReq
@@ -55,9 +56,7 @@ class StreamerManager(ImdgBusProcess):
 
     def __request_from(self, expected: E_STREAMER_MANAGER_STATE, target: E_STREAMER_MANAGER_STATE) -> None:
         """응답을 기다리는 사이 들어온 Stop/Close를 덮어쓰지 않고 전환한다."""
-        from app.streamer.process.manager.state.state_machine import StreamerManagerStateMachine
-
-        assert isinstance(self._state_machine, StreamerManagerStateMachine)
+        assert isinstance(self._state_machine, LockedStateMachine)
         self._state_machine.request_from(expected, target)
 
     def handle_play_request(self, packet: PlayReq) -> None:

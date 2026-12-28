@@ -26,9 +26,3 @@ class StreamerManagerStateMachine(LockedStateMachine[StreamerManager, E_STREAMER
 
     def __init__(self, owner: StreamerManager) -> None:
         super().__init__(owner, self.STATES, self.INITIAL)
-
-    def request_from(self, expected: E_STREAMER_MANAGER_STATE, target: E_STREAMER_MANAGER_STATE) -> None:
-        """현재 상태가 expected이고 예약된 전환이 없을 때만 target으로 전환한다."""
-        with self._lock:
-            if self._current_id == expected and self._pending is None:
-                self.request(target)

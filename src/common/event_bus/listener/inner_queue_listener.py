@@ -29,10 +29,11 @@ class InnerQueueListener(abListener[QueueControlProcess]):
         log.info(f"[INNER_QUEUE RECV] {wrapper.summary(packet)}")
         log.debug(f"[INNER_QUEUE RECV payload] {envelope}")
 
-        # 1. 개별 핸들러 (응답마다 1회)
-        ProtocolMeta.instance().get_receive_handler(wrapper.protocol_id, receiver)(
-            self._parent_process, wrapper, packet
-        )
+        with self._parent_process.message_lock():
+            # 1. 개별 핸들러 (응답마다 1회)
+            ProtocolMeta.instance().get_receive_handler(wrapper.protocol_id, receiver)(
+                self._parent_process, wrapper, packet
+            )
 
-        # 2. 그룹 매처 누적 — matcher 미활성화면 내부에서 no-op
-        self._parent_process.inr_matcher_on_response(wrapper, packet)
+            # 2. 그룹 매처 누적 — matcher 미활성화면 내부에서 no-op
+            self._parent_process.inr_matcher_on_response(wrapper, packet)

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from contextlib import AbstractContextManager, nullcontext
 import time
 from typing import Any, Optional
 
 from python_library.state import StateMachine
 
 from common.process.app_process import AppProcess
+from common.state.locked_state_machine import LockedStateMachine
 
 
 class StepProcess(AppProcess):
@@ -18,6 +20,15 @@ class StepProcess(AppProcess):
         # 첫 tick() 전에는 current_id가 None이라, 그 사이에 온 요청이 WAIT가 아니라고 거절된다
         state_machine.tick()
         self._state_machine = state_machine
+
+    def message_lock(self) -> AbstractContextManager[object]:
+        """메시지 하나를 처리하는 동안 리스너가 쥔다.
+
+        IMDG와 Inner Queue 리스너는 다른 스레드라, 처리 도중 끼어들면 응답 순서가 바뀌거나 예약된 전환을 덮어쓴다.
+        """
+        if isinstance(self._state_machine, LockedStateMachine):
+            return self._state_machine.lock
+        return nullcontext()
 
     def action(self) -> None:
         self._set_config()

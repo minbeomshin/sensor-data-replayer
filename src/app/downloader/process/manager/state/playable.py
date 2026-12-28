@@ -15,6 +15,7 @@ class PlayableState(abState[DownloaderManager, E_DOWNLOADER_MANAGER_STATE]):
         if not isinstance(dto, PlayableListReq):
             raise TypeError(f"PlayableState requires PlayableListReq: {dto!r}")
 
+        owner.add_active_sensors(dto.sensor_id_list)
         # rep_protocol_id를 함께 넘기면 broadcast 헬퍼가 자동으로 매처에 group/expected_size 등록.
         owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_PLAYABLE_LIST_REQ,
