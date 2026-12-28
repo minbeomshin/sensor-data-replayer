@@ -12,6 +12,7 @@ from protocol.message.process.replay.playable_list import InrPlayableListRep
 from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
 from protocol.section_element import SectionElementContainer
+from sensor_category.sensor_category import SensorCategory
 
 from app.downloader.process.manager.state.state_enum import E_DOWNLOADER_MANAGER_STATE
 
@@ -54,19 +55,33 @@ class DownloaderManager(ImdgBusProcess):
         if self.__request_from(state_id, E_DOWNLOADER_MANAGER_STATE.WAIT) and pair_state != E_PROTOCOL_PAIR_STATE.ERROR:
             self._active_sensors = []
 
+    @staticmethod
+    def __unknown_sensor_reason(sensor_ids: list[str]) -> Optional[str]:
+        """등록되지 않은 센서에는 보낼 큐가 없어, 상태를 바꾼 뒤 메인 루프에서 보내면 KeyError로 프로세스가 끝난다."""
+        # 요청을 파싱할 때 타입은 검사하지 않아, 목록이 아니거나 문자열이 아닌 값도 들어온다
+        # 빈 목록을 받으면 응답할 센서가 없어 끝없이 기다린다. 재생 요청의 null은 전달되면서 빈 목록으로 바뀐다
+        if not isinstance(sensor_ids, list) or not sensor_ids:
+            return f"unknown sensor: sensor_id_list must be a non-empty list, got {sensor_ids!r}"
+        unknown = [
+            str(sensor_id) for sensor_id in sensor_ids
+            if not isinstance(sensor_id, str) or not SensorCategory.has(sensor_id)
+        ]
+        return f"unknown sensor: {', '.join(unknown)}" if unknown else None
+
     def handle_playable_list_request(self, packet: PlayableListReq) -> None:
         from process_category.enum_category import E_CATE
         from protocol.protocol_meta import E_PROTOCOL_ID
         from protocol.protocol_owner import ProtocolOwner
         from protocol.protocol_code import E_CODE, make_response_info
 
-        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.WAIT:
+        unknown_sensor_reason = self.__unknown_sensor_reason(packet.sensor_id_list)
+        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.WAIT or unknown_sensor_reason:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAYABLE_LIST_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
                 None,
                 None,
-                response=make_response_info(E_CODE.INVALID_REQUEST),
+                response=make_response_info(E_CODE.INVALID_REQUEST, unknown_sensor_reason),
             )
             return
 
@@ -145,11 +160,12 @@ class DownloaderManager(ImdgBusProcess):
         if not ProtocolOwner.is_owner(packet.receiver, E_CATE.DOWNLOADER):
             return
 
-        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY:
+        unknown_sensor_reason = self.__unknown_sensor_reason(packet.sensor_id_list)
+        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY or unknown_sensor_reason:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAY_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
-                response=make_response_info(E_CODE.INVALID_REQUEST),
+                response=make_response_info(E_CODE.INVALID_REQUEST, unknown_sensor_reason),
             )
             return
 
