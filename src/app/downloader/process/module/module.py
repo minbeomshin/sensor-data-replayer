@@ -9,6 +9,7 @@ from python_library.storage.s3.s3_storage_info_factory import S3StorageInfoFacto
 from python_library.storage.storage import IStorage
 
 from common.process.queue_control_process import QueueControlProcess
+from common.state.locked_state_machine import LockedStateMachine
 from config.project_config import E_STORAGE_TYPE, ProjectConfig
 from protocol.message.process.replay.close import InrCloseReq
 from protocol.message.process.replay.play import InrPlayReq
@@ -55,14 +56,10 @@ class DownloaderModule(QueueControlProcess):
             return LocalStorageFactory(LocalStorageInfoFactory()).create_storage()
         return S3StorageFactory(S3StorageInfoFactory()).create_storage()
 
-    def get_current_state_id(self) -> Optional[E_DOWNLOADER_MODULE_STATE]:
-        if self._state_machine is None:
-            return None
-        current = self._state_machine.current_id
-        if current is None:
-            return None
-        assert isinstance(current, E_DOWNLOADER_MODULE_STATE)
-        return current
+    def __next_state_id(self) -> Optional[E_DOWNLOADER_MODULE_STATE]:
+        """아직 적용되지 않은 전환까지 반영한 상태. 응답은 전환보다 한 tick 먼저 나가서, 응답을 보고 온 요청이 거절될 수 있다."""
+        assert isinstance(self._state_machine, LockedStateMachine)
+        return self._state_machine.next_id
 
     def get_storage(self) -> Optional[IStorage]:
         return self._storage
@@ -93,7 +90,7 @@ class DownloaderModule(QueueControlProcess):
         from protocol.protocol_code import E_CODE, make_response_info
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        if self.get_current_state_id() != E_DOWNLOADER_MODULE_STATE.WAIT:
+        if self.__next_state_id() != E_DOWNLOADER_MODULE_STATE.WAIT:
             self.send_message_rep_inner_queue(
                 E_PROTOCOL_ID.INR_PLAYABLE_LIST_REP,
                 E_CATE.E_DOWNLOADER.E_COMMON.DOWNLOAD_MANAGER,
@@ -114,7 +111,7 @@ class DownloaderModule(QueueControlProcess):
         from protocol.protocol_code import E_CODE, make_response_info
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        if self.get_current_state_id() != E_DOWNLOADER_MODULE_STATE.DOWNLOAD_READY:
+        if self.__next_state_id() != E_DOWNLOADER_MODULE_STATE.DOWNLOAD_READY:
             self.send_message_rep_inner_queue(
                 E_PROTOCOL_ID.INR_PLAY_REP,
                 E_CATE.E_DOWNLOADER.E_COMMON.DOWNLOAD_MANAGER,
