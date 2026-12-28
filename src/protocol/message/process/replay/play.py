@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 
-from protocol.message.process.process import abProcessRequestMessage, abProcessResponseMessage
+from protocol.message.process.process import (
+    abProcessNotiMessage,
+    abProcessRequestMessage,
+    abProcessResponseMessage,
+)
 
 
 @dataclass
@@ -13,4 +17,9 @@ class InrPlayReq(abProcessRequestMessage):
 
 @dataclass
 class InrPlayRep(abProcessResponseMessage):
+    pass
+
+
+@dataclass
+class InrPlayEndNoti(abProcessNotiMessage):
     pass

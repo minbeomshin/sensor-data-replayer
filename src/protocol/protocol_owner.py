@@ -12,6 +12,10 @@ class ProtocolOwner:
         return owner.split(ProtocolOwner.DELIM)[0]
 
     @staticmethod
+    def get_process_name(owner: str) -> str:
+        return owner.split(ProtocolOwner.DELIM)[-1]
+
+    @staticmethod
     def is_owner(owner: str, app_name: str, process_name: str | None = None) -> bool:
         parts = owner.split(ProtocolOwner.DELIM)
         if parts[0] != app_name:

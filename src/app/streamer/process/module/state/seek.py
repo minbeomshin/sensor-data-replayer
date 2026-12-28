@@ -19,13 +19,8 @@ class SeekState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
         if not isinstance(dto, InrSeekReq):
             raise TypeError(f"SeekState requires InrSeekReq: {dto!r}")
 
-        player = owner.get_player()
-        if player is None:
-            self.__send_invalid_request(owner, "player not active")
-            return Transition(E_STREAMER_MODULE_STATE.WAIT)
-
         try:
-            player.seek(dto.start_time)
+            owner.seek_player(dto.start_time)
         except Exception as exc:
             self.__send_invalid_request(owner, str(exc))
             return Transition(E_STREAMER_MODULE_STATE.WAIT)

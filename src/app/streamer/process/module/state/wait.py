@@ -8,4 +8,4 @@ from app.streamer.process.module.state.state_enum import E_STREAMER_MODULE_STATE
 
 class WaitState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
     def on_proc_every_frame(self, owner: StreamerModule) -> None:
-        pass
+        owner.notify_play_end()

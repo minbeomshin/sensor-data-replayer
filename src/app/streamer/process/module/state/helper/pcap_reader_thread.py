@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
@@ -55,6 +56,7 @@ class PcapReaderThread(abThread):
         self._on_ready = on_ready
         self._on_error = on_error
         self._first_packet_time: float = 0.0
+        self._finished = threading.Event()
 
     def action(self) -> None:
         try:
@@ -63,6 +65,12 @@ class PcapReaderThread(abThread):
             if self._on_error is not None:
                 self._on_error(exc)
             raise
+        finally:
+            self._finished.set()
+
+    def is_finished(self) -> bool:
+        """더 읽어 pool에 넣을 패킷이 없다(끝까지 읽음, 오류, 중지)."""
+        return self._finished.is_set()
 
     def _read_loop(self) -> None:
         category = SensorCategory.get(self._sensor_id)

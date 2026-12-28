@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from python_library.state import abState
+from python_library.state import Transition, abState
 
 from protocol.message.imdg.replay.pause import PauseReq
 
@@ -21,5 +21,8 @@ class PauseState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
             rep_protocol_id=E_PROTOCOL_ID.INR_PAUSE_REP,
         )
 
-    def on_proc_every_frame(self, owner: StreamerManager) -> None:
-        pass
+    def on_proc_every_frame(self, owner: StreamerManager) -> Transition[E_STREAMER_MANAGER_STATE] | None:
+        # 재생이 끝나는 순간 일시정지되면 남은 송출이 없으므로 새 재생을 받을 수 있게 돌아간다.
+        if owner.is_playback_ended():
+            return Transition(E_STREAMER_MANAGER_STATE.WAIT)
+        return None
