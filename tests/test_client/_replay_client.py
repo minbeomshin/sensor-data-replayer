@@ -70,7 +70,10 @@ class ReplayClient:
         return self.request("PD_400", "PD_401")
 
     def seek_to_start(self) -> dict:
-        return self.request("PD_500", "PD_501", start_time=self._pcaps.start_time)
+        return self.seek(self._pcaps.start_time)
+
+    def seek(self, start_time: object) -> dict:
+        return self.request("PD_500", "PD_501", start_time=start_time)
 
 
 @contextmanager
