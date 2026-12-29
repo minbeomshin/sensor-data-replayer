@@ -14,6 +14,7 @@ from protocol.message.message import IMessage
 from protocol.section_element import SectionElementContainer
 from sensor_category.sensor_category import SensorCategory
 
+from app.downloader.process.manager.playable_listing import PlayableListing
 from app.downloader.process.manager.state.state_enum import E_DOWNLOADER_MANAGER_STATE
 
 
@@ -26,6 +27,7 @@ class DownloaderManager(ImdgBusProcess):
         # 목록을 요청한 뒤 아직 Stop/Close로 초기화하지 않은 센서. 일부만 재생하거나 하나가 실패해도 나머지는
         # DOWNLOAD_READY나 DOWNLOAD에 남으므로, 다음 목록이 와도 지우지 않고 모아 둔다.
         self._active_sensors: list[str] = []
+        self._playable_listing = PlayableListing()
 
     def add_active_sensors(self, sensors: list[str]) -> None:
         self._active_sensors = list(dict.fromkeys([*self._active_sensors, *sensors]))
@@ -136,8 +138,12 @@ class DownloaderManager(ImdgBusProcess):
         playable_list = SectionElementContainer.calculate_intersection(*one_dim_lists)
 
         # 3) DOWNLOAD_READY 전이 (reservation — 다음 메인 frame에 적용됨). Close가 먼저 왔으면 이미 취소로 응답했다.
-        if not self.__request_from(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY):
-            return
+        # 재생 요청은 다른 스레드에서 오므로, DOWNLOAD_READY가 보이기 전에 새 목록으로 바뀌어 있도록 함께 잠근다.
+        assert isinstance(self._state_machine, LockedStateMachine)
+        with self._state_machine.lock:
+            if not self.__request_from(E_DOWNLOADER_MANAGER_STATE.PLAYABLE, E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY):
+                return
+            self._playable_listing = PlayableListing(sensor_ids, playable_list)
 
         # 4) PLAYABLE_LIST_REP 송신
         self.send_message_rep_imdg(
@@ -160,12 +166,15 @@ class DownloaderManager(ImdgBusProcess):
         if not ProtocolOwner.is_owner(packet.receiver, E_CATE.DOWNLOADER):
             return
 
-        unknown_sensor_reason = self.__unknown_sensor_reason(packet.sensor_id_list)
-        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY or unknown_sensor_reason:
+        is_ready = self.__next_state_id() == E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY
+        reject_reason = self.__unknown_sensor_reason(packet.sensor_id_list)
+        if is_ready and reject_reason is None:
+            reject_reason = self._playable_listing.reject_reason(packet)
+        if not is_ready or reject_reason:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAY_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
-                response=make_response_info(E_CODE.INVALID_REQUEST, unknown_sensor_reason),
+                response=make_response_info(E_CODE.INVALID_REQUEST, reject_reason),
             )
             return
 
