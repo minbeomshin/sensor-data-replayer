@@ -72,7 +72,10 @@ class ProtocolWrapper:
 
     @staticmethod
     def get_split_protocol_message(protocol_message_string: str) -> list[str]:
-        return protocol_message_string.split(ProtocolWrapper.DELIM_CHAR)
+        # 마지막 필드인 JSON 본문의 값에도 구분자가 들어올 수 있어 헤더만 나눈다
+        return protocol_message_string.split(
+            ProtocolWrapper.DELIM_CHAR, maxsplit=ProtocolWrapper.E_PROTOCOL_MESSAGE_ELE.PROTOCOL_MESSAGE
+        )
 
     @staticmethod
     def get_communication_type_with_splits(splits: list[str]) -> str:
