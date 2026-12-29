@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from python_library.state import Transition, abState
 
 from config.project_config import ProjectConfig
@@ -21,7 +19,6 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
 
     def __init__(self) -> None:
         self._ready_fired: bool = False
-        self._error: Optional[Exception] = None
 
     def on_enter(self, owner: StreamerModule, dto: object) -> Transition[E_STREAMER_MODULE_STATE] | None:
         if not isinstance(dto, InrPlayReq):
@@ -29,7 +26,6 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
         # 이전 재생의 player가 남아 있으면 같은 포트로 겹쳐 송출하므로 먼저 닫는다.
         owner.close_player()
         self._ready_fired = False
-        self._error = None
 
         sensor_id = owner.name
 
@@ -54,7 +50,6 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
             file_refind_count=config.player_file_refind_count,
             file_refind_sleep_time=config.player_file_refind_sleep_time,
             on_ready=self._on_ready,
-            on_error=self._on_error,
         )
         # player는 owner에 보존 — Pause/Seek/Close/Stop state에서 접근.
         owner.set_player(player)
@@ -66,12 +61,10 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
         from protocol.protocol_code import E_CODE, make_response_info
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        # error 발생 시 INVALID_REQUEST 응답
-        if self._error is not None:
-            self.__send_invalid_request(owner, str(self._error))
-            self._error = None
-            owner.close_player()
-            return Transition(E_STREAMER_MODULE_STATE.WAIT)
+        # 준비가 끝난 뒤에 난 에러는 재생 응답이 아니라 WAIT에서 NOTI로 알린다.
+        # 에러를 먼저 읽어 두어야, 두 확인 사이에 준비와 에러가 함께 와도 준비 전 에러로 보지 않는다.
+        player = owner.get_player()
+        error = player.error if player is not None else None
 
         # ready 발화 시 OK 응답 + WAIT 복귀 (sender는 background에서 계속)
         if self._ready_fired:
@@ -82,15 +75,16 @@ class PlayState(abState[StreamerModule, E_STREAMER_MODULE_STATE]):
                 response=make_response_info(E_CODE.OK),
             )
             return Transition(E_STREAMER_MODULE_STATE.WAIT)
+
+        if error is not None:
+            self.__send_invalid_request(owner, str(error))
+            owner.close_player()
+            return Transition(E_STREAMER_MODULE_STATE.WAIT)
         return None
 
     def _on_ready(self, first_packet_time: float) -> None:
         """reader thread에서 호출 — main loop frame에서 처리하도록 flag만 세팅."""
         self._ready_fired = True
-
-    def _on_error(self, exc: Exception) -> None:
-        """reader/sender thread에서 호출 — main loop frame에서 처리."""
-        self._error = exc
 
     def __send_invalid_request(self, owner: StreamerModule, reason: str) -> None:
         from process_category.enum_category import E_CATE

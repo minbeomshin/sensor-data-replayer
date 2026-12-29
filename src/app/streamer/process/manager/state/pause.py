@@ -10,10 +10,16 @@ from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STA
 
 class PauseState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
     def on_enter(self, owner: StreamerManager, dto: object) -> None:
+        from protocol.inr_protocol_matcher.inr_pair_state import E_PROTOCOL_PAIR_STATE
         from protocol.protocol_meta import E_PROTOCOL_ID
 
         if not isinstance(dto, PauseReq):
             raise TypeError(f"PauseState requires PauseReq: {dto!r}")
+
+        # 전환을 예약한 뒤 재생이 실패했다. 모듈에 보내면 정지를 덮어쓴다.
+        if owner.has_failed():
+            owner.handle_pause_group_response(E_PROTOCOL_PAIR_STATE.ERROR, [])
+            return
 
         owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_PAUSE_REQ,

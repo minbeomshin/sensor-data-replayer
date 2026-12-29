@@ -23,3 +23,8 @@ class InrPlayRep(abProcessResponseMessage):
 @dataclass
 class InrPlayEndNoti(abProcessNotiMessage):
     pass
+
+
+@dataclass
+class InrPlayErrorNoti(abProcessNotiMessage):
+    reason: str = ""

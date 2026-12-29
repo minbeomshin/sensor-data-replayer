@@ -92,3 +92,20 @@ def test_requests_during_stop_run_in_order_after_it(bridge_and_sent, request_id,
     respond(_message(reply_id, _STREAMER, response=_OK))
     respond(_message(reply_id, _DOWNLOADER, response=_OK))
     assert sent[6:] == [(pd_reply_id.value, _REST), (E_PROTOCOL_ID.PLAY_REQ.value, _DOWNLOADER)]
+
+
+@_STOP_OR_CLOSE
+@pytest.mark.parametrize("answered", [False, True])
+def test_play_error_during_stop_is_forwarded_only_after_play_response(
+    bridge_and_sent, monkeypatch, request_id, reply_id, pd_reply_id, name, answered
+):
+    bridge, _ = bridge_and_sent
+    notis = []
+    monkeypatch.setattr(bridge, "send_message_noti_imdg", lambda protocol_id, *args: notis.append(protocol_id))
+    bridge.handle_play_request(_play_request(0))
+    if answered:
+        bridge.handle_play_response(_message(E_PROTOCOL_ID.PLAY_REP, _STREAMER, response=_OK))
+
+    getattr(bridge, f"handle_{name}_request")(_message(request_id, _REST))
+    bridge.handle_play_error_noti(_message(E_PROTOCOL_ID.PLAY_ERROR_NOTI, _STREAMER, "GNSS", "boom"))
+    assert notis == ([E_PROTOCOL_ID.PD_PLAY_ERROR_NOTI] if answered else [])

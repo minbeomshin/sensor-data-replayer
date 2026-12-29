@@ -18,7 +18,6 @@ _HOUR_FORMAT = "%H"
 _MINUTE_FORMAT = "%M"
 
 ReadyCallback = Callable[[float], None]
-ErrorCallback = Callable[[Exception], None]
 
 
 class PcapReaderThread(abThread):
@@ -40,7 +39,6 @@ class PcapReaderThread(abThread):
         file_refind_count: int = 3,
         file_refind_sleep_time: float = 0.1,
         on_ready: Optional[ReadyCallback] = None,
-        on_error: Optional[ErrorCallback] = None,
     ) -> None:
         super().__init__()
         self._pool = pool
@@ -54,7 +52,7 @@ class PcapReaderThread(abThread):
         self._file_refind_count = file_refind_count
         self._file_refind_sleep_time = file_refind_sleep_time
         self._on_ready = on_ready
-        self._on_error = on_error
+        self._error: Optional[Exception] = None
         self._first_packet_time: float = 0.0
         self._finished = threading.Event()
 
@@ -62,11 +60,13 @@ class PcapReaderThread(abThread):
         try:
             self._read_loop()
         except Exception as exc:
-            if self._on_error is not None:
-                self._on_error(exc)
+            self._error = exc
             raise
         finally:
             self._finished.set()
+
+    def get_error(self) -> Optional[Exception]:
+        return self._error
 
     def is_finished(self) -> bool:
         """더 읽어 pool에 넣을 패킷이 없다(끝까지 읽음, 오류, 중지)."""
@@ -93,9 +93,13 @@ class PcapReaderThread(abThread):
 
             file_path = self._build_pcap_path(category, cursor)
             if not self._find_file_with_retry(file_path):
-                raise FileNotFoundError(file_path)
+                # 사유는 클라이언트까지 가므로 서버 경로를 담지 않는다.
+                raise FileNotFoundError(f"pcap file not found: {os.path.basename(file_path)}")
 
-            reader = multi_reader.read(file_path)
+            try:
+                reader = multi_reader.read(file_path)
+            except Exception as exc:
+                raise ValueError(f"cannot read pcap file: {os.path.basename(file_path)}: {type(exc).__name__}") from exc
 
             for packet in reader.pool.packets:
                 if self.is_stop():

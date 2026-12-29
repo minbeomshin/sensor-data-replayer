@@ -63,3 +63,14 @@ class ImdgBus(abEventBus[ImdgBusProcess]):
         factory = ProtocolMeta.instance().get_protocol_factory(protocol_id)
         packet = factory(sender, receiver, *args, response=response)
         self._wrap_and_send(packet)
+
+    def send_message_noti_imdg_queue(self, protocol_id, receiver: str, *args) -> None:
+        from protocol.protocol_meta import ProtocolMeta
+        from protocol.protocol_owner import ProtocolOwner
+
+        sender = ProtocolOwner.build(
+            self._parent_process.get_app_name(), self._parent_process.name
+        )
+        factory = ProtocolMeta.instance().get_protocol_factory(protocol_id)
+        packet = factory(sender, receiver, *args)
+        self._wrap_and_send(packet)

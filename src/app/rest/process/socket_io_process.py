@@ -7,7 +7,7 @@ from common.process.imdg_bus_process import ImdgBusProcess
 from config.project_config import ProjectConfig
 from protocol.message.external.replay.close import PDCloseReq, PDCloseRep
 from protocol.message.external.replay.pause import PDPauseReq, PDPauseRep
-from protocol.message.external.replay.play import PDPlayReq, PDPlayRep
+from protocol.message.external.replay.play import PDPlayReq, PDPlayRep, PDPlayErrorNoti
 from protocol.message.external.replay.playable_list import PDPlayableListReq, PDPlayableListRep
 from protocol.message.external.replay.seek import PDSeekReq, PDSeekRep
 from protocol.message.external.replay.stop import PDStopReq, PDStopRep
@@ -85,6 +85,10 @@ class SocketIOProcess(ImdgBusProcess):
 
     def handle_play_response(self, packet: PDPlayRep) -> None:
         """PD_PLAY_REP를 socket.io로 broadcast."""
+        self.broadcast_to_clients(packet)
+
+    def handle_play_error_noti(self, packet: PDPlayErrorNoti) -> None:
+        """PD_PLAY_ERROR_NOTI를 socket.io로 broadcast."""
         self.broadcast_to_clients(packet)
 
     def handle_pause_request(self, packet: PDPauseReq) -> None:

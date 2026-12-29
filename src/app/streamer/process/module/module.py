@@ -46,13 +46,24 @@ class StreamerModule(QueueControlProcess):
         self._end_notified = False
 
     def notify_play_end(self) -> None:
-        """재생이 끝났으면 Manager에 한 번 알린다. player는 seek로 다시 재생할 수 있게 남겨 둔다."""
+        """재생이 끝났으면 정상 종료인지 오류인지 Manager에 한 번 알린다. player는 seek로 다시 재생할 수 있게 남겨 둔다.
+
+        읽기 오류는 그 전까지 읽어 둔 패킷을 다 보낸 뒤에 알린다. 끊긴 지점에 닿기 전에 seek하면 계속 재생할 수 있다.
+        """
         from process_category.enum_category import E_CATE
         from protocol.protocol_meta import E_PROTOCOL_ID
 
         if self._player is None or self._end_notified or not self._player.is_ended:
             return
         self._end_notified = True
+        error = self._player.error
+        if error is not None:
+            self.send_message_noti_inner_queue(
+                E_PROTOCOL_ID.INR_PLAY_ERROR_NOTI,
+                E_CATE.E_STREAMER.E_COMMON.STREAMER_MANAGER,
+                str(error),
+            )
+            return
         self.send_message_noti_inner_queue(
             E_PROTOCOL_ID.INR_PLAY_END_NOTI,
             E_CATE.E_STREAMER.E_COMMON.STREAMER_MANAGER,

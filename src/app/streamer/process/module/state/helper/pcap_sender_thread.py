@@ -3,13 +3,11 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from typing import Callable, Optional
+from typing import Optional
 
 from python_library.thread.thread import abThread
 
 from pcaps.pool import PcapPool
-
-ErrorCallback = Callable[[Exception], None]
 
 
 class PcapSenderThread(abThread):
@@ -23,13 +21,12 @@ class PcapSenderThread(abThread):
         pool: PcapPool,
         target_ip: str,
         target_port: int,
-        on_error: Optional[ErrorCallback] = None,
     ) -> None:
         super().__init__()
         self._pool = pool
         self._target_ip = target_ip
         self._target_port = target_port
-        self._on_error = on_error
+        self._error: Optional[Exception] = None
         self._socket: Optional[socket.socket] = None
         self._pause_event = threading.Event()
         self._idle_event = threading.Event()
@@ -53,12 +50,14 @@ class PcapSenderThread(abThread):
         """꺼낸 패킷을 모두 보냈고 pool이 비어 기다리는 중이다."""
         return self._idle_event.is_set()
 
+    def get_error(self) -> Optional[Exception]:
+        return self._error
+
     def action(self) -> None:
         try:
             self._send_loop()
         except Exception as exc:
-            if self._on_error is not None:
-                self._on_error(exc)
+            self._error = exc
             raise
         finally:
             self._close_socket()

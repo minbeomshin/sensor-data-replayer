@@ -29,6 +29,9 @@ class IImdgBusProcess(IBusProcess):
         response: ResponseInfo,
     ) -> None: ...
 
+    @abstractmethod
+    def send_message_noti_imdg(self, protocol_id, receiver: str, *args) -> None: ...
+
 
 class ImdgBusProcess(BusProcess, IImdgBusProcess):
     def __init__(self, app_name: str, process_name: str) -> None:
@@ -61,3 +64,6 @@ class ImdgBusProcess(BusProcess, IImdgBusProcess):
         response: ResponseInfo,
     ) -> None:
         self._imdg_bus.send_message_rep_imdg_queue(protocol_id, receiver, *args, response=response)
+
+    def send_message_noti_imdg(self, protocol_id, receiver: str, *args) -> None:
+        self._imdg_bus.send_message_noti_imdg_queue(protocol_id, receiver, *args)

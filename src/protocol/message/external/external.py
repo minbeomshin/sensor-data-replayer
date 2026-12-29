@@ -27,3 +27,9 @@ class abExternalResponseMessage(abExternalMessage):
     code: str
     code_nm: str
     reason: str
+
+
+@dataclass
+class abExternalNotiMessage(abExternalMessage):
+    """NOTI PD packet. 요청 없이 서버가 먼저 보낸다. message_direction=NOTI."""
+    message_direction: E_PROTOCOL_MESSAGE_DIRECTION = E_PROTOCOL_MESSAGE_DIRECTION.NOTI

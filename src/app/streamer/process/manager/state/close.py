@@ -16,6 +16,9 @@ class CloseState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
         if not isinstance(dto, CloseReq):
             raise TypeError(f"CloseState requires CloseReq: {dto!r}")
 
+        # 종료가 모듈의 예약된 정지를 덮어쓰면 정지 응답이 다 모이지 않는다.
+        owner.cancel_stop_after_error()
+
         # 보낼 센서가 없으면 묶음 응답도 오지 않아 이 상태에 갇히므로 바로 응답한다.
         if not owner.get_active_sensors():
             owner.handle_close_group_response(E_PROTOCOL_PAIR_STATE.COMPLEATE, [])
