@@ -27,6 +27,26 @@ def test_seek_during_play_and_pause(fake_pcaps):
         assert client.pause()["code"] == "OK"
 
 
+def test_rejected_seek_keeps_playback(fake_pcaps):
+    with replay_client(fake_pcaps) as client:
+        client.monitor.reset_count()
+        assert client.play()["code"] == "OK"
+
+        for start_time, reason in (
+            (fake_pcaps.end_time, "time not in playing section"),
+            ("20240101115959", "time not in playing section"),
+            ("2024010112000", "invalid time"),
+            (None, "invalid time"),
+        ):
+            reply = client.seek(start_time)
+            assert reply["code"] == "INVALID_REQUEST"
+            assert reply["reason"].startswith(reason)
+
+        # 거절된 seek가 재생을 끊거나 되돌렸다면 한 번 분량과 달라진다.
+        time.sleep(_PLAYBACK_SECONDS + 1)
+        assert client.monitor.get_count() == _PLAYBACK_SECONDS * _PACKETS_PER_SECOND
+
+
 def test_play_again_after_playback_ends(fake_pcaps):
     with replay_client(fake_pcaps) as client:
         assert client.play()["code"] == "OK"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TypeGuard
 
 
 @dataclass
@@ -47,6 +48,18 @@ class SectionElementContainer:
                 result.append(current.strftime(self.TIME_FORMAT))
                 current += timedelta(seconds=1)
         return result
+
+    @staticmethod
+    def is_valid_time(value: object) -> TypeGuard[str]:
+        # 요청을 파싱할 때 타입은 검사하지 않아 문자열이 아닌 값도 들어온다
+        if not isinstance(value, str):
+            return False
+        try:
+            parsed = datetime.strptime(value, SectionElementContainer.TIME_FORMAT)
+        except ValueError:
+            return False
+        # strptime은 자릿수가 모자란 값도 받지만, 파일은 14자리 문자열로 비교해 고른다
+        return parsed.strftime(SectionElementContainer.TIME_FORMAT) == value
 
     @staticmethod
     def calculate_intersection(*one_dim_lists: list[str]) -> list[SectionElement]:

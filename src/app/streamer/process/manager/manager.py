@@ -13,6 +13,7 @@ from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
 from protocol.message.process.replay.play import InrPlayEndNoti, InrPlayErrorNoti
 from protocol.message.process.replay.seek import InrSeekRep
+from protocol.section_element import SectionElement, SectionElementContainer
 
 from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
 
@@ -26,6 +27,7 @@ class StreamerManager(ImdgBusProcess):
         self.enable_inr_matcher()
         # PLAY 시점에 저장 — PAUSE/SEEK/CLOSE/STOP broadcast 시 동일 sensor 집합 사용.
         self._active_sensors: list[str] = []
+        self._play_section: Optional[SectionElement] = None
         self._ended_sensors: set[str] = set()
         self._play_failed: bool = False
         # 재생 도중 난 에러. 모든 센서가 멈추면 클라이언트에 알리고 비운다.
@@ -44,6 +46,20 @@ class StreamerManager(ImdgBusProcess):
 
     def get_active_sensors(self) -> list[str]:
         return self._active_sensors
+
+    def set_play_section(self, section: SectionElement) -> None:
+        self._play_section = section
+
+    def __seek_reject_reason(self, start_time: object) -> Optional[str]:
+        """재생 구간에는 모든 센서의 데이터가 있으므로, 구간 안이면 센서에 묻지 않고도 이동할 수 있다고 본다."""
+        assert self._play_section is not None
+        if not SectionElementContainer.is_valid_time(start_time):
+            return f"invalid time: expected YYYYMMDDHHMMSS, got {start_time!r}"
+        section = self._play_section
+        # 재생은 end_time 직전까지 송출하므로 end_time으로 이동하면 보낼 데이터가 없다.
+        if not section.start_time <= start_time < section.end_time:
+            return f"time not in playing section: {start_time} not in {section.start_time} ~ {section.end_time}"
+        return None
 
     def has_failed(self) -> bool:
         """재생이 실패해 센서를 멈추는 중이거나 멈췄다. 이때 보낸 요청은 모듈의 예약된 정지를 덮어쓴다."""
@@ -239,6 +255,16 @@ class StreamerManager(ImdgBusProcess):
                 E_PROTOCOL_ID.SEEK_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
                 response=make_response_info(E_CODE.INVALID_REQUEST),
+            )
+            return
+
+        # 모듈은 기존 재생을 끊고 이동하므로, 이동할 수 없는 시각은 모듈에 보내기 전에 거절한다.
+        reject_reason = self.__seek_reject_reason(packet.start_time)
+        if reject_reason is not None:
+            self.send_message_rep_imdg(
+                E_PROTOCOL_ID.SEEK_REP,
+                ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
+                response=make_response_info(E_CODE.INVALID_REQUEST, reject_reason),
             )
             return
 

@@ -244,3 +244,43 @@ def test_stop_after_close_during_error_stop_is_answered(machine_and_manager, sen
     machine.request(STATE.STOP, dto=_message(E_PROTOCOL_ID.STOP_REQ, StopReq))
     machine.tick()
     assert sent == [(E_PROTOCOL_ID.INR_STOP_REQ, _SENSORS)]
+
+
+def test_rejected_seek_keeps_pause(machine_and_manager, sent):
+    machine, manager = machine_and_manager
+    machine.request(STATE.PAUSE, dto=_message(E_PROTOCOL_ID.PAUSE_REQ, PauseReq))
+    machine.tick()
+    sent.clear()
+
+    seek = _message(E_PROTOCOL_ID.SEEK_REQ, SeekReq)
+    assert isinstance(seek, SeekReq)
+    seek.start_time = "20240101120004"
+    manager.handle_seek_request(seek)
+    machine.tick()
+    assert sent == [(E_PROTOCOL_ID.SEEK_REP, "INVALID_REQUEST")]
+    assert machine.current_id == STATE.PAUSE
+
+
+def test_seek_failed_by_dead_sensor_accepts_requests_until_error_stops_all(machine_and_manager, sent):
+    """송출이 멈춘 센서의 seek 실패 응답이 그 센서의 에러 알림보다 먼저 온 경우."""
+    machine, manager = machine_and_manager
+    manager.handle_seek_request(_message(E_PROTOCOL_ID.SEEK_REQ, SeekReq))
+    machine.tick()
+    manager.handle_seek_group_response(E_PROTOCOL_PAIR_STATE.ERROR, [])
+    machine.tick()
+    manager.handle_pause_request(_message(E_PROTOCOL_ID.PAUSE_REQ, PauseReq))
+    machine.tick()
+    assert sent == [
+        (E_PROTOCOL_ID.INR_SEEK_REQ, _SENSORS),
+        (E_PROTOCOL_ID.SEEK_REP, "INVALID_REQUEST"),
+        (E_PROTOCOL_ID.INR_PAUSE_REQ, _SENSORS),
+    ]
+    sent.clear()
+
+    manager.handle_play_error_noti(_play_error(_SENSORS[0]))
+    manager.handle_stop_group_response(E_PROTOCOL_PAIR_STATE.COMPLEATE, [])
+    for _ in range(3):
+        machine.tick()
+    assert (E_PROTOCOL_ID.INR_STOP_REQ, _SENSORS) in sent
+    assert sent[-1] == (E_PROTOCOL_ID.PLAY_ERROR_NOTI, (_SENSORS[0], "boom"))
+    assert machine.current_id == STATE.WAIT
