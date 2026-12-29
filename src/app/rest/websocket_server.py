@@ -7,7 +7,7 @@ from fastapi import FastAPI
 import uvicorn
 
 from common.process.queue_control_process import QueueControlProcess
-from protocol.protocol_meta import ProtocolMeta
+from protocol.protocol_meta import E_PROTOCOL_ID, ProtocolMeta
 from protocol.protocol_wrapper import ProtocolWrapper
 
 
@@ -67,6 +67,16 @@ class SocketIOServer(abWebSocketServer):
     receive handler는 SocketIOProcess에 위치한다 (다른 카테고리와 일관).
     """
 
+    # REST_SERVER에는 클라이언트로 broadcast하는 응답·알림 handler도 등록돼 있어, 받을 요청을 따로 정한다.
+    _CLIENT_REQUEST_IDS = frozenset({
+        E_PROTOCOL_ID.PD_PLAYABLE_LIST_REQ.value,
+        E_PROTOCOL_ID.PD_PLAY_REQ.value,
+        E_PROTOCOL_ID.PD_PAUSE_REQ.value,
+        E_PROTOCOL_ID.PD_SEEK_REQ.value,
+        E_PROTOCOL_ID.PD_CLOSE_REQ.value,
+        E_PROTOCOL_ID.PD_STOP_REQ.value,
+    })
+
     def __init__(self, _parents_process: QueueControlProcess, _bind_ip: str = "0.0.0.0", _bind_port: int = 9999):
         super().__init__(_parents_process, _bind_ip, _bind_port)
 
@@ -85,6 +95,10 @@ class SocketIOServer(abWebSocketServer):
 
             if receiver_name != self.get_parent_process().get_app_name():
                 print("Rest Server Recv Packet MissMatch!!")
+                return
+
+            if protocol_id not in self._CLIENT_REQUEST_IDS:
+                print(f"[REST] 클라이언트 요청이 아닌 protocol_id 무시: {protocol_id!r}")
                 return
 
             packet = ProtocolMeta.instance().get_json_decoder(protocol_id)(message)
