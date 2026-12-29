@@ -77,7 +77,9 @@ class DownloaderManager(ImdgBusProcess):
         from protocol.protocol_code import E_CODE, make_response_info
 
         unknown_sensor_reason = self.__unknown_sensor_reason(packet.sensor_id_list)
-        if self.__next_state_id() != E_DOWNLOADER_MANAGER_STATE.WAIT or unknown_sensor_reason:
+        # 목록만 받고 재생하지 않을 수 있으므로, 받아 둔 목록이 있어도 새 목록으로 바꿀 수 있게 한다
+        listable = (E_DOWNLOADER_MANAGER_STATE.WAIT, E_DOWNLOADER_MANAGER_STATE.DOWNLOAD_READY)
+        if self.__next_state_id() not in listable or unknown_sensor_reason:
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PLAYABLE_LIST_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),

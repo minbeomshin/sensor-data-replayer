@@ -184,7 +184,7 @@ _SHUTDOWN_TIMEOUT = 5.0
 def apps(fake_pcaps: FakePcapEnv, request: pytest.FixtureRequest) -> Iterator[None]:
     """테스트마다 앱 4개를 새로 띄우고 끝나면 내린다.
 
-    앱의 상태 머신이 요청 사이에 상태를 남기는 경우가 있어(#129), 앱을 이어서 쓰면 앞 테스트가 뒤 테스트를 깨뜨린다.
+    앱의 상태 머신이 요청 사이에 상태를 남겨, 앱을 이어서 쓰면 앞 테스트가 뒤 테스트를 깨뜨린다.
     fake_pcaps에 기대므로 e2e를 skip하면 앱을 띄우지 않는다. 앱 출력은 ``data/e2e/logs/<테스트>/``에 남긴다.
     """
     log_dir = REPO_ROOT / "data" / "e2e" / "logs" / request.node.name
