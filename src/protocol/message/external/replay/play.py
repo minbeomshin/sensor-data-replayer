@@ -1,6 +1,10 @@
 from dataclasses import dataclass, field
 
-from protocol.message.external.external import abExternalMessage, abExternalResponseMessage
+from protocol.message.external.external import (
+    abExternalMessage,
+    abExternalNotiMessage,
+    abExternalResponseMessage,
+)
 
 
 @dataclass
@@ -15,3 +19,9 @@ class PDPlayReq(abExternalMessage):
 @dataclass
 class PDPlayRep(abExternalResponseMessage):
     pass
+
+
+@dataclass
+class PDPlayErrorNoti(abExternalNotiMessage):
+    sensor_id: str = ""
+    reason: str = ""

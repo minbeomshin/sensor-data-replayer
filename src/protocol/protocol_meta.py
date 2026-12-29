@@ -33,6 +33,9 @@ class E_PROTOCOL_ID(Enum):
     INR_PLAY_REQ = "-200"
     INR_PLAY_REP = "-201"
     INR_PLAY_END_NOTI = "-202"
+    PD_PLAY_ERROR_NOTI = "PD_203"
+    PLAY_ERROR_NOTI = "203"
+    INR_PLAY_ERROR_NOTI = "-203"
 
     PD_PAUSE_REQ = "PD_400"
     PD_PAUSE_REP = "PD_401"
@@ -94,19 +97,19 @@ class ProtocolMeta(Singleton):
         from process_category.enum_category import E_CATE
         from protocol.message.external.replay.close import PDCloseReq, PDCloseRep
         from protocol.message.external.replay.pause import PDPauseReq, PDPauseRep
-        from protocol.message.external.replay.play import PDPlayReq, PDPlayRep
+        from protocol.message.external.replay.play import PDPlayReq, PDPlayRep, PDPlayErrorNoti
         from protocol.message.external.replay.playable_list import PDPlayableListReq, PDPlayableListRep
         from protocol.message.external.replay.seek import PDSeekReq, PDSeekRep
         from protocol.message.external.replay.stop import PDStopReq, PDStopRep
         from protocol.message.imdg.replay.close import CloseReq, CloseRep
         from protocol.message.imdg.replay.pause import PauseReq, PauseRep
-        from protocol.message.imdg.replay.play import PlayReq, PlayRep
+        from protocol.message.imdg.replay.play import PlayReq, PlayRep, PlayErrorNoti
         from protocol.message.imdg.replay.playable_list import PlayableListReq, PlayableListRep
         from protocol.message.imdg.replay.seek import SeekReq, SeekRep
         from protocol.message.imdg.replay.stop import StopReq, StopRep
         from protocol.message.process.replay.close import InrCloseReq, InrCloseRep
         from protocol.message.process.replay.pause import InrPauseReq, InrPauseRep
-        from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti
+        from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti, InrPlayErrorNoti
         from protocol.message.process.replay.playable_list import InrPlayableListReq, InrPlayableListRep
         from protocol.message.process.replay.seek import InrSeekReq, InrSeekRep
         from protocol.message.process.replay.stop import InrStopReq, InrStopRep
@@ -373,6 +376,59 @@ class ProtocolMeta(Singleton):
                 decoder=InrPlayEndNoti.from_json,
                 receive_handlers={
                     E_CATE.STREAMER: ProtocolHandler.inr_streamer_play_end_noti,
+                },
+            ),
+        )
+
+        # PD_PLAY_ERROR_NOTI → REST_SERVER (socket.io broadcast)
+        self._register(
+            E_PROTOCOL_ID.PD_PLAY_ERROR_NOTI,
+            ProtocolEntry(
+                factory=lambda sender, receiver, sensor_id, reason: PDPlayErrorNoti(
+                    protocol_id=E_PROTOCOL_ID.PD_PLAY_ERROR_NOTI.value,
+                    sender=sender,
+                    receiver=receiver,
+                    sensor_id=sensor_id,
+                    reason=reason,
+                ),
+                decoder=PDPlayErrorNoti.from_json,
+                receive_handlers={
+                    E_CATE.REST_SERVER: ProtocolHandler.pd_play_error_noti,
+                },
+            ),
+        )
+
+        # PLAY_ERROR_NOTI → MESSAGE_BRIDGE
+        self._register(
+            E_PROTOCOL_ID.PLAY_ERROR_NOTI,
+            ProtocolEntry(
+                factory=lambda sender, receiver, sensor_id, reason: PlayErrorNoti(
+                    protocol_id=E_PROTOCOL_ID.PLAY_ERROR_NOTI.value,
+                    sender=sender,
+                    receiver=receiver,
+                    sensor_id=sensor_id,
+                    reason=reason,
+                ),
+                decoder=PlayErrorNoti.from_json,
+                receive_handlers={
+                    E_CATE.MESSAGE_BRIDGE: ProtocolHandler.bridge_play_error_noti,
+                },
+            ),
+        )
+
+        # INR_PLAY_ERROR_NOTI → STREAMER (Manager)
+        self._register(
+            E_PROTOCOL_ID.INR_PLAY_ERROR_NOTI,
+            ProtocolEntry(
+                factory=lambda sender, receiver, reason: InrPlayErrorNoti(
+                    protocol_id=E_PROTOCOL_ID.INR_PLAY_ERROR_NOTI.value,
+                    sender=sender,
+                    receiver=receiver,
+                    reason=reason,
+                ),
+                decoder=InrPlayErrorNoti.from_json,
+                receive_handlers={
+                    E_CATE.STREAMER: ProtocolHandler.inr_streamer_play_error_noti,
                 },
             ),
         )

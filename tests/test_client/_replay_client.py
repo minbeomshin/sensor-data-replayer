@@ -37,9 +37,12 @@ class ReplayClient:
         }))
 
     def receive(self, reply_id: str) -> dict:
-        reply = self._replies.get(timeout=_REPLY_TIMEOUT)
+        reply = self.receive_any(_REPLY_TIMEOUT)
         assert reply["protocol_id"] == reply_id, reply
         return reply
+
+    def receive_any(self, timeout: float) -> dict:
+        return self._replies.get(timeout=timeout)
 
     def play(self) -> dict:
         self.send_play()

@@ -21,20 +21,20 @@ from app.streamer.process.module.module import StreamerModule
 from protocol.inr_protocol_matcher.inr_pair_state import E_PROTOCOL_PAIR_STATE
 from protocol.message.external.replay.close import PDCloseReq, PDCloseRep
 from protocol.message.external.replay.pause import PDPauseReq, PDPauseRep
-from protocol.message.external.replay.play import PDPlayReq, PDPlayRep
+from protocol.message.external.replay.play import PDPlayReq, PDPlayRep, PDPlayErrorNoti
 from protocol.message.external.replay.playable_list import PDPlayableListReq, PDPlayableListRep
 from protocol.message.external.replay.seek import PDSeekReq, PDSeekRep
 from protocol.message.external.replay.stop import PDStopReq, PDStopRep
 from protocol.message.imdg.replay.close import CloseReq, CloseRep
 from protocol.message.imdg.replay.pause import PauseReq, PauseRep
-from protocol.message.imdg.replay.play import PlayReq, PlayRep
+from protocol.message.imdg.replay.play import PlayReq, PlayRep, PlayErrorNoti
 from protocol.message.imdg.replay.playable_list import PlayableListReq, PlayableListRep
 from protocol.message.imdg.replay.seek import SeekReq, SeekRep
 from protocol.message.imdg.replay.stop import StopReq, StopRep
 from protocol.message.message import IMessage
 from protocol.message.process.replay.close import InrCloseReq, InrCloseRep
 from protocol.message.process.replay.pause import InrPauseReq, InrPauseRep
-from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti
+from protocol.message.process.replay.play import InrPlayReq, InrPlayRep, InrPlayEndNoti, InrPlayErrorNoti
 from protocol.message.process.replay.playable_list import InrPlayableListReq, InrPlayableListRep
 from protocol.message.process.replay.seek import InrSeekReq, InrSeekRep
 from protocol.message.process.replay.stop import InrStopReq, InrStopRep
@@ -68,6 +68,12 @@ class ProtocolHandler:
         assert isinstance(process, SocketIOProcess)
         assert isinstance(packet, PDPlayRep)
         process.handle_play_response(packet)
+
+    @staticmethod
+    def pd_play_error_noti(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
+        assert isinstance(process, SocketIOProcess)
+        assert isinstance(packet, PDPlayErrorNoti)
+        process.handle_play_error_noti(packet)
 
     @staticmethod
     def pd_pause_request(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
@@ -165,6 +171,12 @@ class ProtocolHandler:
         process.handle_play_response(packet)
 
     # --- Pause ---
+    @staticmethod
+    def bridge_play_error_noti(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
+        assert isinstance(process, MessageBridgeProcess)
+        assert isinstance(packet, PlayErrorNoti)
+        process.handle_play_error_noti(packet)
+
     @staticmethod
     def bridge_pause_request(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
         assert isinstance(process, MessageBridgeProcess)
@@ -374,6 +386,12 @@ class ProtocolHandler:
         assert isinstance(process, StreamerManager)
         assert isinstance(packet, InrPlayEndNoti)
         process.handle_play_end_noti(packet)
+
+    @staticmethod
+    def inr_streamer_play_error_noti(process: IProcess, wrapper: ProtocolWrapper, packet: IMessage):
+        assert isinstance(process, StreamerManager)
+        assert isinstance(packet, InrPlayErrorNoti)
+        process.handle_play_error_noti(packet)
 
     # ============================================================
     # Group dispatchers (Manager) — 시그니처 다름 (process, pair_state, packets)

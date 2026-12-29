@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from protocol.message.imdg.imdg import abImdgRequestMessage, abImdgResponseMessage
+from protocol.message.imdg.imdg import abImdgNotiMessage, abImdgRequestMessage, abImdgResponseMessage
 
 
 @dataclass
@@ -15,3 +15,9 @@ class PlayReq(abImdgRequestMessage):
 @dataclass
 class PlayRep(abImdgResponseMessage):
     pass
+
+
+@dataclass
+class PlayErrorNoti(abImdgNotiMessage):
+    sensor_id: str = ""
+    reason: str = ""

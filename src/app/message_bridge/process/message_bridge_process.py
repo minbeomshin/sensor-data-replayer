@@ -8,7 +8,7 @@ from typing import Optional
 from common.process.imdg_bus_process import ImdgBusProcess
 from protocol.message.imdg.replay.close import CloseReq, CloseRep
 from protocol.message.imdg.replay.pause import PauseReq, PauseRep
-from protocol.message.imdg.replay.play import PlayReq, PlayRep
+from protocol.message.imdg.replay.play import PlayReq, PlayRep, PlayErrorNoti
 from protocol.message.imdg.replay.seek import SeekReq, SeekRep
 from protocol.message.imdg.replay.stop import StopReq, StopRep
 from protocol.message.imdg.replay.playable_list import PlayableListReq, PlayableListRep
@@ -197,6 +197,21 @@ class MessageBridgeProcess(ImdgBusProcess):
         )
         envelope = ProtocolWrapper.get_protocol_wrapper(fwd_packet).get_protocol_packet_message()
         self.send_message_imdg(envelope)
+
+    def handle_play_error_noti(self, packet: PlayErrorNoti) -> None:
+        """STREAMER의 PLAY_ERROR_NOTI를 PD_PLAY_ERROR_NOTI로 변환해 REST_SERVER로 IMDG 송신."""
+        from process_category.enum_category import E_CATE
+
+        # 재생 응답 전에 취소한 재생. UI에는 정지·종료가 끝날 때 취소로 응답한다.
+        if self._stopping and self._awaiting_play_rep:
+            return
+
+        self.send_message_noti_imdg(
+            E_PROTOCOL_ID.PD_PLAY_ERROR_NOTI,
+            ProtocolOwner.build(E_CATE.REST_SERVER, E_CATE.E_REST_SERVER.E_COMMON.REST_SERVER),
+            packet.sensor_id,
+            packet.reason,
+        )
 
     def handle_pause_request(self, packet: PauseReq) -> None:
         """REST에서 받은 PAUSE_REQ를 STREAMER에 forward.

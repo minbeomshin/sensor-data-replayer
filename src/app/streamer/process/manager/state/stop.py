@@ -21,6 +21,10 @@ class StopState(abState[StreamerManager, E_STREAMER_MANAGER_STATE]):
             owner.handle_stop_group_response(E_PROTOCOL_PAIR_STATE.COMPLEATE, [])
             return
 
+        # 재생이 실패해 이미 멈추는 중이면 그 응답으로 정지를 끝낸다.
+        if owner.is_stopping_after_error():
+            return
+
         owner.broadcast_message_req_inner_queue(
             E_PROTOCOL_ID.INR_STOP_REQ,
             owner.get_active_sensors(),

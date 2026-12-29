@@ -8,7 +8,6 @@ from app.streamer.process.module.state.helper.pcap_reader_thread import PcapRead
 from app.streamer.process.module.state.helper.pcap_sender_thread import PcapSenderThread
 
 ReadyCallback = Callable[[float], None]
-ErrorCallback = Callable[[Exception], None]
 
 
 class PcapPlayer:
@@ -39,7 +38,6 @@ class PcapPlayer:
         file_refind_count: int = 3,
         file_refind_sleep_time: float = 0.1,
         on_ready: Optional[ReadyCallback] = None,
-        on_error: Optional[ErrorCallback] = None,
     ) -> None:
         self._storage_root = storage_root
         self._storage_prefix = storage_prefix
@@ -49,7 +47,6 @@ class PcapPlayer:
         self._file_refind_count = file_refind_count
         self._file_refind_sleep_time = file_refind_sleep_time
         self._on_ready = on_ready
-        self._on_error = on_error
         self._end_time = end_time   # seek 시 새 start_time과 결합
 
         self._pool: PcapPool = PcapPool(max_size=buffer_size)
@@ -58,7 +55,6 @@ class PcapPlayer:
             pool=self._pool,
             target_ip=target_ip,
             target_port=target_port,
-            on_error=on_error,
         )
 
     def _make_reader(self, start_time: str, end_time: str) -> PcapReaderThread:
@@ -74,7 +70,6 @@ class PcapPlayer:
             file_refind_count=self._file_refind_count,
             file_refind_sleep_time=self._file_refind_sleep_time,
             on_ready=self._on_ready,
-            on_error=self._on_error,
         )
 
     def start(self) -> None:
@@ -121,6 +116,11 @@ class PcapPlayer:
     @property
     def pool(self) -> PcapPool:
         return self._pool
+
+    @property
+    def error(self) -> Optional[Exception]:
+        """읽기·송출이 실패한 원인. 읽기 오류는 seek하면 reader와 함께 사라진다."""
+        return self._sender.get_error() or self._reader.get_error()
 
     @property
     def is_ended(self) -> bool:

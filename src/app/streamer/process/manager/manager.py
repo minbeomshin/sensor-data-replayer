@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from common.process.imdg_bus_process import ImdgBusProcess
 from common.state.locked_state_machine import LockedStateMachine
@@ -11,10 +11,13 @@ from protocol.message.imdg.replay.play import PlayReq
 from protocol.message.imdg.replay.seek import SeekReq
 from protocol.message.imdg.replay.stop import StopReq
 from protocol.message.message import IMessage
-from protocol.message.process.replay.play import InrPlayEndNoti
+from protocol.message.process.replay.play import InrPlayEndNoti, InrPlayErrorNoti
 from protocol.message.process.replay.seek import InrSeekRep
 
 from app.streamer.process.manager.state.state_enum import E_STREAMER_MANAGER_STATE
+
+if TYPE_CHECKING:
+    from protocol.protocol_meta import E_PROTOCOL_ID
 
 
 class StreamerManager(ImdgBusProcess):
@@ -25,16 +28,40 @@ class StreamerManager(ImdgBusProcess):
         self._active_sensors: list[str] = []
         self._ended_sensors: set[str] = set()
         self._play_failed: bool = False
+        # 재생 도중 난 에러. 모든 센서가 멈추면 클라이언트에 알리고 비운다.
+        self._stopping_error: Optional[InrPlayErrorNoti] = None
 
     def set_active_sensors(self, sensors: list[str]) -> None:
+        from protocol.protocol_meta import E_PROTOCOL_ID
+
         self._active_sensors = sensors
         self._ended_sensors.clear()
         self._play_failed = False
+        self._stopping_error = None
+        # 이전 재생에서 정지가 덮어쓴 요청은 응답이 다 모이지 않아 남는다. 이번 재생의 요청으로 보지 않게 지운다.
+        self.__close_response_group(E_PROTOCOL_ID.INR_PAUSE_REP)
+        self.__close_response_group(E_PROTOCOL_ID.INR_SEEK_REP)
 
     def get_active_sensors(self) -> list[str]:
         return self._active_sensors
 
+    def has_failed(self) -> bool:
+        """재생이 실패해 센서를 멈추는 중이거나 멈췄다. 이때 보낸 요청은 모듈의 예약된 정지를 덮어쓴다."""
+        return self._play_failed or self._stopping_error is not None
+
+    def is_stopping_after_error(self) -> bool:
+        return self._stopping_error is not None
+
+    def cancel_stop_after_error(self) -> None:
+        from protocol.protocol_meta import E_PROTOCOL_ID
+
+        self._stopping_error = None
+        self.__close_response_group(E_PROTOCOL_ID.INR_STOP_REP)
+
     def is_playback_ended(self) -> bool:
+        # 멈추기 전에 새 재생을 받으면 아직 정지 중인 모듈이 거절한다.
+        if self._stopping_error is not None:
+            return False
         return self._play_failed or self._ended_sensors.issuperset(self._active_sensors)
 
     def on_init(self):
@@ -116,13 +143,53 @@ class StreamerManager(ImdgBusProcess):
 
         self._ended_sensors.add(ProtocolOwner.get_process_name(packet.sender))
 
+    def handle_play_error_noti(self, packet: InrPlayErrorNoti) -> None:
+        """센서 하나라도 실패하면 전체를 멈춘다. 다 멈추면 handle_stop_group_response가 클라이언트에 한 번 알린다."""
+        from protocol.protocol_meta import E_PROTOCOL_ID
+
+        if self.has_failed() or not self.__is_playing():
+            return
+
+        # 다른 센서가 아직 준비 중이면 재생 시작 전이므로 NOTI 대신 재생 응답으로 알린다.
+        if self.__close_response_group(E_PROTOCOL_ID.INR_PLAY_REP):
+            self.handle_play_group_response(E_PROTOCOL_PAIR_STATE.ERROR, [])
+        else:
+            self._stopping_error = packet
+            self.broadcast_message_req_inner_queue(
+                E_PROTOCOL_ID.INR_STOP_REQ,
+                self.get_active_sensors(),
+                rep_protocol_id=E_PROTOCOL_ID.INR_STOP_REP,
+            )
+
+        # 모듈에서 정지가 아직 처리하지 않은 일시정지·seek를 덮어쓰면 응답이 오지 않으므로 여기서 끝낸다.
+        if self.__close_response_group(E_PROTOCOL_ID.INR_PAUSE_REP):
+            self.handle_pause_group_response(E_PROTOCOL_PAIR_STATE.ERROR, [])
+        if self.__close_response_group(E_PROTOCOL_ID.INR_SEEK_REP):
+            self.handle_seek_group_response(E_PROTOCOL_PAIR_STATE.ERROR, [])
+
+    def __is_playing(self) -> bool:
+        assert isinstance(self._state_machine, LockedStateMachine)
+        stopping = (E_STREAMER_MANAGER_STATE.STOP, E_STREAMER_MANAGER_STATE.CLOSE)
+        return (
+            self.get_current_state_id() not in (E_STREAMER_MANAGER_STATE.WAIT, *stopping)
+            and self._state_machine.next_id not in stopping
+        )
+
+    def __close_response_group(self, rep_protocol_id: E_PROTOCOL_ID) -> bool:
+        """응답을 모으는 중이면 그만 모으고 True를 돌려준다."""
+        assert self._inr_matcher is not None
+        if not self._inr_matcher.has_group(rep_protocol_id.value):
+            return False
+        self._inr_matcher.clear(rep_protocol_id.value)
+        return True
+
     def handle_pause_request(self, packet: PauseReq) -> None:
         from process_category.enum_category import E_CATE
         from protocol.protocol_code import E_CODE, make_response_info
         from protocol.protocol_meta import E_PROTOCOL_ID
         from protocol.protocol_owner import ProtocolOwner
 
-        if self.get_current_state_id() != E_STREAMER_MANAGER_STATE.PLAY:
+        if self.get_current_state_id() != E_STREAMER_MANAGER_STATE.PLAY or self.has_failed():
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.PAUSE_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
@@ -167,7 +234,7 @@ class StreamerManager(ImdgBusProcess):
 
         # Seek은 PLAY 또는 PAUSE 중에 의미 있음 — WAIT일 때는 INVALID_REQUEST.
         current = self.get_current_state_id()
-        if current not in (E_STREAMER_MANAGER_STATE.PLAY, E_STREAMER_MANAGER_STATE.PAUSE):
+        if current not in (E_STREAMER_MANAGER_STATE.PLAY, E_STREAMER_MANAGER_STATE.PAUSE) or self.has_failed():
             self.send_message_rep_imdg(
                 E_PROTOCOL_ID.SEEK_REP,
                 ProtocolOwner.build(E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE),
@@ -262,6 +329,14 @@ class StreamerManager(ImdgBusProcess):
         bridge = ProtocolOwner.build(
             E_CATE.MESSAGE_BRIDGE, E_CATE.E_MESSAGE_BRIDGE.E_COMMON.MESSAGE_BRIDGE
         )
+
+        error, self._stopping_error = self._stopping_error, None
+        if error is not None and self.get_current_state_id() != E_STREAMER_MANAGER_STATE.STOP:
+            self._play_failed = True
+            self.send_message_noti_imdg(
+                E_PROTOCOL_ID.PLAY_ERROR_NOTI, bridge, ProtocolOwner.get_process_name(error.sender), error.reason
+            )
+            return
 
         if pair_state == E_PROTOCOL_PAIR_STATE.ERROR:
             self.send_message_rep_imdg(
