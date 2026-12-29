@@ -1,6 +1,6 @@
 [project]
 name = "sensor-data-replayer"
-version = "0.1.0"
+version = "0.2.0"
 description = "sensor-data-replayer"
 requires-python = ">=3.14"
 dependencies = [
