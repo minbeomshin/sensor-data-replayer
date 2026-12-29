@@ -90,7 +90,9 @@ class DownloaderModule(QueueControlProcess):
         from protocol.protocol_code import E_CODE, make_response_info
         from protocol.protocol_meta import E_PROTOCOL_ID
 
-        if self.__next_state_id() != E_DOWNLOADER_MODULE_STATE.WAIT:
+        # 앞선 목록에 있었지만 재생하지 않은 센서는 Manager가 WAIT로 돌아가도 DOWNLOAD_READY에 남는다
+        listable = (E_DOWNLOADER_MODULE_STATE.WAIT, E_DOWNLOADER_MODULE_STATE.DOWNLOAD_READY)
+        if self.__next_state_id() not in listable:
             self.send_message_rep_inner_queue(
                 E_PROTOCOL_ID.INR_PLAYABLE_LIST_REP,
                 E_CATE.E_DOWNLOADER.E_COMMON.DOWNLOAD_MANAGER,
